@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create and validate installed-wheel browser behavior evidence."""
+"""Create and validate installed-wheel browser evidence for CI regressions."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = ROOT / "python/parity/browser-behavior-contract.json"
 SCHEMA_VERSION = 1
 REPORT_KIND = "yosoi-python-browser-behavior-evidence"
+EVIDENCE_SCOPE = "ci-regression"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
 CHROME_VERSION_RE = re.compile(r"^Google Chrome (\d+\.\d+\.\d+\.\d+)$")
@@ -134,8 +135,8 @@ def _contract(path: Path = CONTRACT_PATH) -> tuple[dict[str, Any], str]:
     if (
         not isinstance(browser, dict)
         or browser.get("distribution") != "Google Chrome Stable"
-        or type(browser.get("admittedStableMajorVersion")) is not int
-        or browser["admittedStableMajorVersion"] <= 0
+        or type(browser.get("minimumStableMajorVersion")) is not int
+        or browser["minimumStableMajorVersion"] <= 0
         or not isinstance(browser.get("versionPattern"), str)
     ):
         raise BrowserEvidenceError(
@@ -390,7 +391,7 @@ def _chrome_executable(value: str | None) -> Path:
     return resolved
 
 
-def _chrome_identity(value: str | None, expected_major: int) -> dict[str, str]:
+def _chrome_identity(value: str | None, minimum_major: int) -> dict[str, str]:
     executable = _chrome_executable(value)
     try:
         result = subprocess.run(
@@ -411,10 +412,10 @@ def _chrome_identity(value: str | None, expected_major: int) -> dict[str, str]:
             "selected browser is not an identifiable regular Google Chrome Stable "
             f"distribution: {output!r}"
         )
-    if int(match.group(1).split(".", 1)[0]) != expected_major:
+    if int(match.group(1).split(".", 1)[0]) < minimum_major:
         raise BrowserEvidenceError(
-            "selected Chrome Stable milestone is outside the admitted contract "
-            f"({match.group(1)} vs {expected_major})"
+            "selected Chrome Stable milestone is below the contract minimum "
+            f"({match.group(1)} requires {minimum_major} or newer)"
         )
     return {
         "channel": "stable",
@@ -530,13 +531,14 @@ def create_evidence(
     )
     browser = _chrome_identity(
         chrome or os.environ.get("CHROME"),
-        contract["browser"]["admittedStableMajorVersion"],
+        contract["browser"]["minimumStableMajorVersion"],
     )
     profile = contract["modeProfiles"][mode]
 
     report = {
         "schemaVersion": SCHEMA_VERSION,
         "kind": REPORT_KIND,
+        "evidenceScope": EVIDENCE_SCOPE,
         "generatedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "sourceRevision": source_revision,
         "mode": mode,
@@ -586,6 +588,8 @@ def validate_browser_evidence_document(
         or report.get("kind") != REPORT_KIND
     ):
         raise BrowserEvidenceError("unsupported browser behavior evidence schema")
+    if report.get("evidenceScope") != EVIDENCE_SCOPE:
+        raise BrowserEvidenceError("browser evidence must have CI regression scope")
     if (
         not isinstance(report.get("sourceRevision"), str)
         or REVISION_RE.fullmatch(report["sourceRevision"]) is None
@@ -695,7 +699,7 @@ def validate_browser_evidence_document(
         or not isinstance(browser.get("version"), str)
         or not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", browser["version"])
         or int(browser["version"].split(".", 1)[0])
-        != contract["browser"]["admittedStableMajorVersion"]
+        < contract["browser"]["minimumStableMajorVersion"]
         or not isinstance(browser.get("executable"), str)
         or not Path(browser["executable"]).is_absolute()
         or not _is_sha256(browser.get("executableSha256"))

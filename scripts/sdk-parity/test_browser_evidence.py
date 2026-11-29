@@ -13,6 +13,7 @@ import unittest
 import zipfile
 from io import StringIO
 from pathlib import Path
+from subprocess import CompletedProcess
 from unittest.mock import patch
 from xml.etree import ElementTree
 
@@ -129,6 +130,7 @@ def _valid_report(
     return {
         "schemaVersion": 1,
         "kind": browser_evidence.REPORT_KIND,
+        "evidenceScope": "ci-regression",
         "generatedAt": "2026-10-11T00:00:00Z",
         "sourceRevision": "a" * 40,
         "mode": "headful",
@@ -265,6 +267,85 @@ class BrowserEvidenceTests(unittest.TestCase):
                 browser_evidence._junit_case_statuses(
                     junit_path, browser_evidence._contract()[0]
                 )
+
+    def test_chrome_identity_requires_the_minimum_stable_milestone(self) -> None:
+        contract, _ = browser_evidence._contract()
+        minimum = contract["browser"]["minimumStableMajorVersion"]
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary).resolve() / "chrome"
+            executable.write_bytes(b"chrome executable fixture")
+            executable.chmod(0o755)
+            for version in ("152.0.7977.82", "153.0.8010.36", "159.0.8150.20"):
+                with (
+                    self.subTest(version=version),
+                    patch.object(
+                        browser_evidence.subprocess,
+                        "run",
+                        return_value=CompletedProcess(
+                            [], 0, f"Google Chrome {version}\n", ""
+                        ),
+                    ),
+                ):
+                    if version.startswith("152."):
+                        with self.assertRaisesRegex(
+                            browser_evidence.BrowserEvidenceError,
+                            "below the contract minimum",
+                        ):
+                            browser_evidence._chrome_identity(str(executable), minimum)
+                    else:
+                        identity = browser_evidence._chrome_identity(
+                            str(executable), minimum
+                        )
+                        self.assertEqual(identity["version"], version)
+                        self.assertEqual(identity["executable"], str(executable))
+                        self.assertEqual(
+                            identity["executableSha256"], _sha(executable.read_bytes())
+                        )
+
+    def test_report_verification_requires_the_minimum_stable_milestone(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            wheel_path, init_path, native_path, wheel_info = _synthetic_wheel(root)
+            report_path = root / "browser-report.json"
+            report = _valid_report(init_path, native_path, wheel_path, wheel_info)
+            identity = report["browser"]
+            assert isinstance(identity, dict)
+            for version in ("152.0.7977.82", "153.0.8010.36", "159.0.8150.20"):
+                with self.subTest(version=version):
+                    identity["version"] = version
+                    report_path.write_text(json.dumps(report), encoding="utf-8")
+                    if version.startswith("152."):
+                        with self.assertRaisesRegex(
+                            browser_evidence.BrowserEvidenceError,
+                            "Chrome Stable identity",
+                        ):
+                            browser_evidence.verify_browser_evidence(
+                                report_path, "a" * 40, native_path
+                            )
+                    else:
+                        verified = browser_evidence.verify_browser_evidence(
+                            report_path, "a" * 40, native_path
+                        )
+                        self.assertEqual(verified["browser"], identity)
+
+    def test_report_requires_ci_regression_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            wheel_path, init_path, native_path, wheel_info = _synthetic_wheel(root)
+            report_path = root / "browser-report.json"
+            report = _valid_report(init_path, native_path, wheel_path, wheel_info)
+            del report["evidenceScope"]
+            for scope in (None, "release-certification"):
+                with self.subTest(scope=scope):
+                    if scope is not None:
+                        report["evidenceScope"] = scope
+                    report_path.write_text(json.dumps(report), encoding="utf-8")
+                    with self.assertRaisesRegex(
+                        browser_evidence.BrowserEvidenceError, "CI regression scope"
+                    ):
+                        browser_evidence.verify_browser_evidence(
+                            report_path, "a" * 40, native_path
+                        )
 
     def test_valid_report_passes_and_stale_source_or_native_bytes_fail(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
