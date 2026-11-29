@@ -109,11 +109,28 @@ impl GoogleParsedPage {
     }
 
     pub(in crate::internal::engine::search) fn finish(
+        self,
+        resolved: &HashMap<NonZeroU16, SearchResultUrl>,
+        failed_redirects: &HashMap<NonZeroU16, SearchIssueKind>,
+        result_limit: usize,
+        max_output_bytes: usize,
+    ) -> Result<ProviderOutcome, GoogleParseError> {
+        self.finish_with_provider_links(
+            resolved,
+            failed_redirects,
+            result_limit,
+            max_output_bytes,
+            false,
+        )
+    }
+
+    pub(in crate::internal::engine::search) fn finish_with_provider_links(
         mut self,
         resolved: &HashMap<NonZeroU16, SearchResultUrl>,
         failed_redirects: &HashMap<NonZeroU16, SearchIssueKind>,
         result_limit: usize,
         max_output_bytes: usize,
+        keep_provider_links: bool,
     ) -> Result<ProviderOutcome, GoogleParseError> {
         if result_limit == 0 {
             return Err(GoogleParseError::ZeroResultLimit);
@@ -128,26 +145,35 @@ impl GoogleParsedPage {
         let mut output_limit_index = None;
 
         for candidate in self.candidates {
-            let destination = match candidate.target {
-                GoogleResultTarget::Direct(url) => Some(url),
-                GoogleResultTarget::Opaque(_) => resolved.get(&candidate.placement_index).cloned(),
-            };
-            let Some(url) = destination else {
-                self.partial = true;
-                let issue_kind = failed_redirects
-                    .get(&candidate.placement_index)
-                    .copied()
-                    .unwrap_or(SearchIssueKind::RedirectResolutionFailed);
-                record_issue(
-                    &mut self.issues,
-                    SearchIssue {
-                        placement_index: Some(candidate.placement_index),
-                        kind: issue_kind,
-                    },
-                    result_limit,
-                    &mut self.dropped_issues,
-                );
-                continue;
+            let (url, provider_link) = match candidate.target {
+                GoogleResultTarget::Direct(url) => (url, false),
+                GoogleResultTarget::Opaque(link) => {
+                    if let Some(url) = resolved.get(&candidate.placement_index).cloned() {
+                        (url, false)
+                    } else {
+                        self.partial = true;
+                        let kind = failed_redirects
+                            .get(&candidate.placement_index)
+                            .copied()
+                            .unwrap_or(SearchIssueKind::RedirectResolutionFailed);
+                        record_issue(
+                            &mut self.issues,
+                            SearchIssue {
+                                placement_index: Some(candidate.placement_index),
+                                kind,
+                            },
+                            result_limit,
+                            &mut self.dropped_issues,
+                        );
+                        if !keep_provider_links {
+                            continue;
+                        }
+                        let Ok(url) = SearchResultUrl::parse(link.as_str()) else {
+                            continue;
+                        };
+                        (url, true)
+                    }
+                }
             };
             if !seen_destinations.insert(url.as_str().to_owned()) {
                 self.partial = true;
@@ -188,10 +214,13 @@ impl GoogleParsedPage {
                 snippet: candidate.snippet,
                 ..SearchHitMetadata::default()
             };
-            hits.push(
-                SearchHit::new(url, candidate.placement_index, candidate.placement_index)
-                    .with_metadata(metadata),
-            );
+            let hit = SearchHit::new(url, candidate.placement_index, candidate.placement_index)
+                .with_metadata(metadata);
+            hits.push(if provider_link {
+                hit.with_provider_link()
+            } else {
+                hit
+            });
         }
 
         if output_limited || self.dropped_issues {
@@ -374,9 +403,17 @@ fn is_challenge(document: &Document, policy: &Policy) -> Result<bool, GooglePars
     let form_id = form
         .attribute("id")
         .map_err(|_| GoogleParseError::InvalidPlan)?;
+    let title = css("#cnt title").map_err(|_| GoogleParseError::InvalidPlan)?;
+    let progress = css(r#"#cnt g-loading-icon [role="progressbar"]"#)
+        .and_then(|locator| locator.attribute("role"))
+        .map_err(|_| GoogleParseError::InvalidPlan)?;
     let plan = Plan::new([
         output("google_challenge_text", body.text()).map_err(|_| GoogleParseError::InvalidPlan)?,
         output("google_challenge_form", form_id).map_err(|_| GoogleParseError::InvalidPlan)?,
+        output("google_verification_title", title.text())
+            .map_err(|_| GoogleParseError::InvalidPlan)?,
+        output("google_verification_progress", progress)
+            .map_err(|_| GoogleParseError::InvalidPlan)?,
     ])
     .map_err(|_| GoogleParseError::InvalidPlan)?;
     match document.bind(policy).locate(&plan) {
@@ -393,7 +430,15 @@ fn is_challenge(document: &Document, policy: &Policy) -> Result<bool, GooglePars
                     if name == "id" && value == "captcha-form"
                 )
             });
-            Ok(text && form)
+            let verifying = result.findings().iter().any(|finding| {
+                finding.output_id().as_str() == "google_verification_title"
+                    && matches!(finding.value(), ProjectedValue::Text(value) if value.trim() == "Verifying your request")
+            });
+            let progress = result
+                .findings()
+                .iter()
+                .any(|finding| finding.output_id().as_str() == "google_verification_progress");
+            Ok((text && form) || (verifying && progress))
         }
         LocateOutcome::NoMatch { .. } => Ok(false),
         LocateOutcome::Indeterminate { .. } => Err(GoogleParseError::IncompleteDocument),

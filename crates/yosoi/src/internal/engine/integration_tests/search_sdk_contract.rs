@@ -64,6 +64,7 @@ fn default_binding_uses_auto_with_four_versioned_candidates_at_five_each() -> Te
             .iter()
             .all(|route| route.profile().is_some())
     );
+    drop(prepared);
     Ok(())
 }
 
@@ -109,5 +110,6 @@ fn binding_snapshots_ordered_provider_policy_without_a_certified_default() -> Te
             .all(|route| route.profile().is_some())
     );
     assert!(!format!("{prepared:?}").contains("rust ownership"));
+    drop(prepared);
     Ok(())
 }

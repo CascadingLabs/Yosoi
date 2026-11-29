@@ -104,6 +104,7 @@ async fn default_auto_reports_unsupported_and_blocked_candidates_without_dispatc
             matches!(provider.outcome(), ProviderOutcome::NotStarted(reason) if *reason == expected)
         );
     }
+    drop(response);
     assert!(registry.snapshot()?.entries.is_empty());
     Ok(())
 }

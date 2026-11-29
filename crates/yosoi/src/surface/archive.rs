@@ -426,9 +426,15 @@ mod tests {
     use serde_json::json;
     use std::{
         env, fs,
-        io::{self, BufRead, BufReader, Read, Write},
+        io::{self, Read, Write},
         path::PathBuf,
-        process::{Command, Stdio},
+        process::Stdio,
+        time::Duration,
+    };
+    use tokio::{
+        io::{AsyncBufReadExt as _, BufReader},
+        process::Command,
+        time::timeout,
     };
     #[tokio::test]
     #[expect(
@@ -613,24 +619,36 @@ mod tests {
                 "surface::archive::tests::journal_interrupted_worker",
                 "--ignored",
                 "--nocapture",
+                // The pretty test format can prefix the worker's first line.
+                "--format=terse",
             ])
             .env("YOSOI_JOURNAL_TEST_ROOT", root.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .kill_on_drop(true)
             .spawn()?;
         let stdout = child
             .stdout
             .take()
             .ok_or_else(|| io::Error::other("worker stdout missing"))?;
-        let ready = BufReader::new(stdout)
-            .lines()
-            .find_map(|line| line.ok().filter(|line| line == "checkpoint synced"));
-        if ready.is_none() {
-            child.wait()?;
-            return Err(io::Error::other("worker exited before journal sync").into());
-        }
-        child.kill()?;
-        assert!(!child.wait()?.success());
+        let mut lines = BufReader::new(stdout).lines();
+        timeout(Duration::from_secs(30), async {
+            while let Some(line) = lines.next_line().await? {
+                if line == "checkpoint synced" {
+                    return Ok(());
+                }
+            }
+            Err(io::Error::other("worker exited before journal sync"))
+        })
+        .await
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                "worker did not confirm journal sync",
+            )
+        })??;
+        child.start_kill()?;
+        assert!(!child.wait().await?.success());
         let recovered = load(&root.path().join("record.json")).await?;
         assert_eq!(
             recovered

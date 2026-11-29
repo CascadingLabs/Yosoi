@@ -31,6 +31,65 @@ Without a provider list, Auto rotates Google → DuckDuckGo → Bing → Brave. 
 
 Use `--registry ./search.jsonl` for a workload-specific state file. Otherwise, Auto uses the Respectfulness policy's registry path or the standard per-user Registry file. Rotation survives process exit. Authored Respectfulness rules apply to admission; with no policy, those controls remain disabled.
 
+## Browse results in the terminal
+
+```sh
+yosoi search "muffin man 4k" -i
+```
+
+Search aims for ten ranked results per provider by default. If a capture is
+short and exposes a next link for the same query, Search can follow it within the
+search deadline. A destination already shown in the session does not count
+toward a later page. A provider can still return fewer results. Read the coverage and
+attempt records to see what happened.
+
+Auto keeps the same provider for the session. Press `n` to advance, `p` to
+return to a retained page, or `q` to quit. Each key takes effect immediately. The prompt shows Next and Previous
+when available. A failed request leaves the current page available. For
+DuckDuckGo, Next uses the captured More Results button in the retained browser
+tab when the provider offers it. On their default paged routes, Google and
+Brave click the live Next control in the Chromium tab that produced the
+results. Bing navigates to the captured footer link in the same tab. If Bing
+offers the same offset again, Search can use the nearest later page in that
+footer. Exact profiles and policies with explicit traffic controls use their
+configured acquisition. Quitting closes the owned browser session.
+
+For manual Brave verification, build the Docker runtime once from the Yosoi
+checkout. This uses a virtual display and requires Docker Engine on x86-64 Linux.
+
+```sh
+docker build -f docker/chromium/search.Dockerfile -t yosoi-brave-verification:local .
+```
+
+Run Search with the verification option.
+
+```sh
+yosoi search "muffin man 4k" -p brave -i --verify-in-browser
+```
+
+If Brave blocks a page, Search prints a temporary localhost viewer link.
+Open it in your browser and complete Verify if Brave shows it. When results
+appear, press Enter in the terminal to read the same tab and continue with
+`n` and `p`. The viewer closes when Search resumes or quits.
+
+Some providers publish opaque navigation links. The CLI labels these as
+provider links, and machine output includes `provider_link: true`. The external
+destination is unknown and the link may expire or show an interstitial. On its
+default paged route, Google keeps these links as captured to limit requests
+while collecting search pages.
+
+For machine-driven navigation, open the same Surface using JSON Lines.
+
+```sh
+printf '%s\n' '{"id":1,"op":"next"}' '{"id":2,"op":"previous"}' '{"id":3,"op":"quit"}' |
+  yosoi search "muffin man 4k" --page-stream
+```
+
+The initial reply has a null request ID. Send `current`, `next`, `previous`,
+or `quit` using `op`, with an optional `id` to correlate the reply. Each page
+reports available navigation and carries typed results, feature evidence, and
+extraction issues.
+
 ## Save evidence and replay it
 
 Diagnostic capture is optional. Add `-d` when you need to reproduce a parser

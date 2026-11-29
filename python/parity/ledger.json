@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "kind": "python-rust-sdk-parity-ledger",
   "sourcePin": {
-    "sourceRevision": "1e45999208dcb73cf8baba34367595c2fd96f447",
-    "inventorySignature": "f8436a3dcbbe0cb926d1377d9f80f51faf06ec9fff625c5fe3ee6d77d4329353",
-    "featureProfileDigest": "b254e1fdf9e6f317e099d345e015017d5cf0323adb8e73de9b970dbe4916c270"
+    "sourceRevision": "b1aab443a2397325e514d885db2a50d53bfe779f",
+    "inventorySignature": "dfcdf733295c2366a36e6084ef1cb3d0c31c481024ed3f4868cb343dbfc1da3e",
+    "featureProfileDigest": "8975bd7231ffd51613e3fd2865ac6182651410161d82efb253b76db14d1a0f5d"
   },
   "pythonPin": {
-    "surfaceDigest": "85e0bec3b552c3a3785ec9dd2ddfafd011e22fbd3a325e6a0fbb7ff991ec91a2",
-    "implementationDigest": "424f8d6bc8cb6c138f9040a5010dcb1b919de0c0eb14c0c291e64a1318e961ea"
+    "surfaceDigest": "104e0d18edabc8d70052b19f58de1aa2f2901a1111458c9ba5906e359b5ac49b",
+    "implementationDigest": "94c9f442f3f518a5f9f64c4dbd7fb897fa697da71de4f12a14858bcc8bd8fc7d"
   },
   "entries": [
     {
@@ -39695,6 +39695,49 @@
       "units": [],
       "cardinality": [],
       "rationale": "Rust method maps to the matching Python method/property yosoi.View.total_rows."
+    },
+    {
+      "rustPath": "yosoi::search::SearchHit::is_provider_link",
+      "symbolKey": "member:function:yosoi::search::SearchHit::is_provider_link@signature:2a5f7bc99df7cc46f1a805efbdafff407a1bfada8760a8162b67ab3365987b91@source:dd979c53ad44dfe6ffc78f7b8895ff1f36d1c374d7e1c89125793fe9af0128be",
+      "decision": "mapped",
+      "pythonTarget": "yosoi.search.SearchHit.provider_link",
+      "argumentMappings": [],
+      "defaults": [],
+      "units": [],
+      "cardinality": [],
+      "rationale": "Both surfaces identify an opaque provider-owned result link with the same boolean."
+    },
+    {
+      "rustPath": "yosoi::search::SearchPage::continuation_failure",
+      "symbolKey": "member:function:yosoi::search::SearchPage::continuation_failure@signature:1ec2715e1dee55684270cd68a35e22cb292b5333357d06e50f9233dfd22a30ce@source:99fde8439f286c6b8c2adf4cdf2b888106646cf00790ea26c3f12a53b787f909",
+      "decision": "mapped",
+      "pythonTarget": "yosoi.search.SearchPage.continuation_failure",
+      "argumentMappings": [],
+      "defaults": [],
+      "units": [],
+      "cardinality": [],
+      "rationale": "Both surfaces retain the optional reason a provider continuation stopped."
+    },
+    {
+      "rustPath": "yosoi::search::SearchSendError::ForeignContinuation",
+      "symbolKey": "member:variant:yosoi::search::SearchSendError::ForeignContinuation@signature:4731083eb74812940bdfac47eb1705f872d6882e36f7b824118f4ba2e53b0e50@source:57d4acdb44d8bcfb0c75c324d158c538a897713fb69fbdf79b04063c451c469d",
+      "decision": "mapped",
+      "pythonTarget": "yosoi.errors.SearchError",
+      "argumentMappings": [],
+      "defaults": [],
+      "units": [],
+      "cardinality": [],
+      "rationale": "The native exception preserves the ForeignContinuation variant in RustErrorDetails.",
+      "mappingDirection": "output",
+      "outputBinding": {
+        "kind": "error-details",
+        "schemaTarget": "yosoi.errors.RustErrorDetails",
+        "discriminator": "variant",
+        "tag": "ForeignContinuation",
+        "rustType": "yosoi::search::SearchSendError",
+        "pythonFields": []
+      },
+      "semanticEquivalent": "Python raises SearchError with RustErrorDetails.variant set to ForeignContinuation."
     }
   ],
   "surfaceContract": "surface-contract.json"

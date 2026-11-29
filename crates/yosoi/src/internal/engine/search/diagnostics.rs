@@ -328,10 +328,20 @@ pub fn parse_document(
         }),
     };
     match parsed {
-        Ok(outcome) => SearchReplayResult {
-            outcome,
-            parser_diagnostic: None,
-        },
+        Ok(mut outcome) => {
+            super::page_evidence::enrich(
+                &mut outcome,
+                provider,
+                document,
+                policy,
+                provider_page_url,
+                output_limit,
+            );
+            SearchReplayResult {
+                outcome,
+                parser_diagnostic: None,
+            }
+        }
         Err(diagnostic) => SearchReplayResult {
             outcome: ProviderOutcome::Failed(match diagnostic {
                 D::OutputLimit => super::SearchFailure::BudgetExhausted,

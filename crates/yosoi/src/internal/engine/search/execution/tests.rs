@@ -5,7 +5,6 @@
 use std::{collections::HashMap, error::Error, io, iter, sync::Arc, time::Duration};
 
 use super::provider::should_attempt_bing_recovery;
-#[cfg(not(feature = "browser"))]
 use crate::internal::engine::search::new as new_search;
 use crate::internal::engine::{
     request::execution::AttemptDiagnostic,
@@ -1326,4 +1325,110 @@ fn precise_browser_diagnostics_survive_search_without_becoming_markup_errors() {
             super::SearchFailure::TransportFailure
         );
     }
+}
+
+#[cfg(feature = "browser")]
+#[test]
+fn paged_bing_uses_one_browser_for_current_default_without_replacing_explicit_policy()
+-> Result<(), Box<dyn Error>> {
+    use super::prepare::prepare_provider_job;
+    use crate::policy::{
+        AddressableByteLimit, BrowserMode, DocumentRequest, Documents, Page, Request,
+        respectfulness::{Group, Respectfulness},
+        search::{ProviderRequestProfile, ProviderSelection, Search},
+    };
+
+    let original = Policy {
+        search: Search::auto([Provider::Bing])?,
+        ..Policy::default()
+    };
+    let mut exact = original.clone();
+    exact.search.providers = vec![ProviderSelection::exact(
+        Provider::Bing,
+        ProviderRequestProfile::new(Page::default(), Request::default(), Documents::default())?,
+    )];
+    let mut governed = original.clone();
+    governed.respectfulness = Some(Respectfulness::new(vec![Group {
+        concurrency: Some(1),
+        ..Group::new("bing", ["^https://www.bing.com/"])
+    }])?);
+    let browser = AcquisitionKind::Browser {
+        mode: BrowserMode::Headless,
+    };
+    for (policy, paged, expected) in [
+        (original.clone(), true, browser),
+        (original, false, AcquisitionKind::DirectHttp),
+        (exact, true, AcquisitionKind::DirectHttp),
+        (governed, true, AcquisitionKind::DirectHttp),
+    ] {
+        let prepared = {
+            let prepared = new_search("sky")?.bind(&policy).prepare()?;
+            if paged {
+                prepared.with_managed_continuations()
+            } else {
+                prepared
+            }
+        };
+        let route = prepared.providers().first().ok_or("Bing route missing")?;
+        let (_, job) = prepare_provider_job(
+            &prepared,
+            route,
+            AddressableByteLimit::try_from(8192_u64)?,
+            8192,
+            10,
+        )?;
+        drop(prepared);
+        let job = job.ok_or("Bing job missing")?;
+        assert_eq!(job.profile.acquisition, Some(expected));
+        assert_eq!(job.link_tab.is_some(), expected == browser);
+        if expected == browser {
+            let documents = job
+                .policy
+                .page
+                .acquisitions
+                .first()
+                .and_then(|acquisition| acquisition.exact_documents())
+                .ok_or("managed documents missing")?;
+            assert_eq!(
+                documents,
+                [
+                    DocumentRequest::ResponseDocument,
+                    DocumentRequest::RenderedDom
+                ]
+            );
+        }
+        drop(job);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "browser")]
+#[test]
+fn paged_google_and_brave_retain_a_tab_with_their_authored_browser_acquisition()
+-> Result<(), Box<dyn Error>> {
+    use super::prepare::prepare_provider_job;
+    use crate::policy::{AddressableByteLimit, search::Search};
+
+    let policy = Policy {
+        search: Search::auto([Provider::Google, Provider::Brave])?,
+        ..Policy::default()
+    };
+    let prepared = new_search("sky")?
+        .bind(&policy)
+        .prepare()?
+        .with_managed_continuations();
+    for route in prepared.providers() {
+        let (_, job) = prepare_provider_job(
+            &prepared,
+            route,
+            AddressableByteLimit::try_from(8192_u64)?,
+            8192,
+            10,
+        )?;
+        let job = job.ok_or("browser provider job missing")?;
+        assert!(job.link_tab.is_some());
+        assert_eq!(Some(&job.policy.page), route.page());
+    }
+    drop(prepared);
+    Ok(())
 }

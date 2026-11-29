@@ -31,6 +31,14 @@ pub enum SearchExecutionSetupError {
 }
 
 pub(super) struct ProviderJob {
+    #[cfg(feature = "browser")]
+    pub(super) brave_verification: bool,
+    #[cfg(feature = "browser")]
+    pub(super) link_tab: Option<super::link_tab::LinkTab>,
+    #[cfg(feature = "browser")]
+    pub(super) continuation: bool,
+    #[cfg(feature = "browser")]
+    pub(super) duckduckgo: Option<super::duckduckgo::ManagedTab>,
     pub(super) registry: Option<RuntimeRegistry>,
     pub(super) initial_operation: Option<RespectOperation>,
     pub(super) route: EffectiveProviderRoute,
@@ -165,10 +173,55 @@ pub(super) fn prepare_provider_job(
     let policy = prepared
         .request_policy_for(route, output_limit)
         .ok_or(SearchExecutionSetupError::ChildRequestPolicy)?;
+    #[cfg(feature = "browser")]
+    let (policy, link_tab, brave_verification) = {
+        let mut policy = policy;
+        let link_tab = prepared
+            .link_tabs
+            .as_ref()
+            .filter(|_| {
+                route.profile_selection_kind() == ProfileSelectionKind::Current
+                    && policy.respectfulness.is_none()
+            })
+            .and_then(|tabs| match (route.provider(), acquisition.kind()) {
+                (Provider::Bing, AcquisitionKind::DirectHttp)
+                | (
+                    Provider::Google | Provider::Brave,
+                    AcquisitionKind::Browser {
+                        mode: BrowserMode::Headless,
+                    },
+                ) => tabs.get(route.provider()),
+                _ => None,
+            });
+        if route.provider() == Provider::Bing && link_tab.is_some() {
+            policy.page.acquisitions =
+                vec![Acquisition::Browser(BrowserMode::Headless).documents([
+                    DocumentRequest::ResponseDocument,
+                    DocumentRequest::RenderedDom,
+                ])];
+        }
+        let brave_verification = route.provider() == Provider::Brave
+            && link_tab.is_some()
+            && prepared
+                .link_tabs
+                .as_ref()
+                .is_some_and(|tabs| tabs.brave_verification);
+        if brave_verification {
+            policy.page.acquisitions =
+                vec![Acquisition::Browser(BrowserMode::Headful).documents([
+                    DocumentRequest::ResponseDocument,
+                    DocumentRequest::RenderedDom,
+                ])];
+        }
+        (policy, link_tab, brave_verification)
+    };
     let child_snapshot = PolicySnapshot::from_policy(&policy)
         .map_err(|_| SearchExecutionSetupError::ChildRequestPolicy)?;
-    let target =
-        provider_target(route.provider(), prepared.query()).map_err(map_provider_target_error)?;
+    let target = if let Some((_, target)) = &prepared.continuation {
+        target.clone()
+    } else {
+        provider_target(route.provider(), prepared.query()).map_err(map_provider_target_error)?
+    };
     let request = new_request(target.as_str());
     request
         .clone()
@@ -176,7 +229,7 @@ pub(super) fn prepare_provider_job(
         .prepare()
         .map_err(|_| SearchExecutionSetupError::ChildRequestPolicy)?;
 
-    let acquisition = page.acquisitions.first().map(Acquisition::kind);
+    let acquisition = policy.page.acquisitions.first().map(Acquisition::kind);
     let profile = SearchProfileFacts {
         acquisition,
         defaults_status: route.defaults_status(),
@@ -186,6 +239,17 @@ pub(super) fn prepare_provider_job(
     Ok((
         None,
         Some(ProviderJob {
+            #[cfg(feature = "browser")]
+            link_tab,
+            #[cfg(feature = "browser")]
+            brave_verification,
+            #[cfg(feature = "browser")]
+            continuation: prepared.continuation.is_some(),
+            #[cfg(feature = "browser")]
+            duckduckgo: prepared.duckduckgo.clone().filter(|_| {
+                route.provider() == Provider::DuckDuckGo
+                    && result_limit <= super::duckduckgo::MAX_ROWS
+            }),
             initial_operation: None,
             registry: prepared.registry.clone(),
             route: route.clone(),

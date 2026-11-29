@@ -298,3 +298,23 @@ fn opaque_redirect_resolution_never_accepts_ambiguous_or_unsafe_destinations()
     )?));
     Ok(())
 }
+
+#[test]
+fn search_google_verifying_request_interstitial_is_a_challenge() -> Result<(), Box<dyn Error>> {
+    let markup = r#"<html><head><title>Example - Google Search</title></head><body>
+       <div id="cnt"><title>Verifying your request</title>
+         <g-loading-icon id="RXmIJc"><div role="progressbar"></div></g-loading-icon>
+       </div></body></html>"#;
+    let document = document_from_html(markup)?;
+    assert!(matches!(
+        parse(
+            &document,
+            &Policy::default(),
+            "https://www.google.com/search?q=test&start=10",
+            10,
+            4096
+        )?,
+        ProviderOutcome::Failed(SearchFailure::Challenge)
+    ));
+    Ok(())
+}

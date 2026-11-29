@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::internal::documents::LocateFailure;
 use crate::internal::documents::html::{
     ElementTree, HTML_NAMESPACE, SelectorElement, SelectorVisitBudget, TextSegment,
@@ -44,6 +46,7 @@ pub(super) struct RenderedDomElement {
     pub(super) id: DomNodeId,
     pub(super) parent: Option<usize>,
     pub(super) children: Vec<usize>,
+    pub(super) subtree_end: usize,
     pub(super) namespace_uri: String,
     pub(super) tag_name: String,
     pub(super) attributes: Vec<DomAttribute>,
@@ -107,5 +110,9 @@ impl ElementTree for [RenderedDomElement] {
 
     fn children(&self, index: usize) -> Option<&[usize]> {
         self.get(index).map(|element| element.children.as_slice())
+    }
+
+    fn descendant_range(&self, index: usize) -> Option<Range<usize>> {
+        Some(index.checked_add(1)?..self.get(index)?.subtree_end)
     }
 }

@@ -238,7 +238,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             json!({}),
             "yosoi::search::SearchSendError::NoProviderConfigured",
         ),
-        SearchSendError::Policy(_) | SearchSendError::Execution(_) => {
+        SearchSendError::Policy(_)
+        | SearchSendError::Execution(_)
+        | SearchSendError::ForeignContinuation => {
             return Err(
                 io::Error::other(format!("unexpected Search validation error: {error}")).into(),
             );

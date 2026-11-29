@@ -106,8 +106,12 @@ pub(super) fn cap_global_output(
             provider.outcome = ProviderOutcome::Failed(SearchFailure::BudgetExhausted);
             continue;
         }
-        provider.outcome =
-            ProviderOutcome::Results(SearchPage::new(hits, features, coverage, issues));
+        let mut capped = SearchPage::new(hits, features, coverage, issues);
+        capped.set_continuation(page.continuation().cloned());
+        if let Some(failure) = page.continuation_failure() {
+            capped.fail_continuation(failure);
+        }
+        provider.outcome = ProviderOutcome::Results(capped);
     }
 }
 

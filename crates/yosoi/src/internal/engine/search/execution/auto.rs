@@ -534,14 +534,16 @@ mod tests {
                 5,
             )?;
             slots.push(prebuilt);
-            let mut job = job.ok_or("supported loopback job")?;
             let target = if slot == 0 { &target } else { &unused };
-            job.provider_target = RequestedWebTarget::parse(target)?;
-            job.request = new_request(target);
             jobs.push_back(ScheduledJob {
                 slot,
                 uses_browser: false,
-                payload: job,
+                payload: {
+                    let mut job = job.ok_or("supported loopback job")?;
+                    job.provider_target = RequestedWebTarget::parse(target)?;
+                    job.request = new_request(target);
+                    job
+                },
             });
         }
         let cancellation = CancellationToken::new();
@@ -561,11 +563,15 @@ mod tests {
             .await?,
             Some(Provider::Bing)
         );
+        #[cfg(unix)]
+        let (request_id, policy_identity) =
+            (prepared.request_id(), prepared.policy_snapshot().identity());
+        drop(prepared);
         assert_eq!(jobs.len(), 1);
-        let job = jobs.pop_front().ok_or("selected job")?;
+        let ScheduledJob { payload, .. } = jobs.pop_front().ok_or("selected job")?;
         let result = timeout(
             Duration::from_secs(3),
-            execute_provider(job.payload, &cancellation, true),
+            execute_provider(payload, &cancellation, true),
         )
         .await?;
         assert!(matches!(
@@ -598,11 +604,16 @@ mod tests {
             use std::{fs, slice};
             finish_rotation(&mut rotation, slice::from_ref(&result))?;
             let response = SearchResponse {
+                #[cfg(feature = "browser")]
+                link_tabs: None,
+                #[cfg(feature = "browser")]
+                duckduckgo: None,
+                fill_pages: false,
                 rotation,
                 routing: Routing::Auto,
                 selected_provider: Some(Provider::Bing),
-                request_id: prepared.request_id(),
-                policy_identity: prepared.policy_snapshot().identity(),
+                request_id,
+                policy_identity,
                 providers: vec![result],
                 termination: SearchTermination::Completed,
             };

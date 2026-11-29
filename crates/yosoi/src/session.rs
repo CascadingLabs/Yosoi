@@ -415,6 +415,8 @@ pub struct SessionRequest<'scope> {
     request: request::PageRequest,
     policy: Policy,
     authority: RequestAuthority<'scope>,
+    #[cfg(feature = "browser")]
+    link_selector: Option<String>,
 }
 impl std_fmt::Debug for SessionRequest<'_> {
     fn fmt(&self, formatter: &mut std_fmt::Formatter<'_>) -> std_fmt::Result {
@@ -429,6 +431,8 @@ impl<'scope> SessionRequest<'scope> {
             request,
             policy: session.request_policy(),
             authority: RequestAuthority::Session(session),
+            #[cfg(feature = "browser")]
+            link_selector: None,
         }
     }
     pub(crate) fn on_work(request: request::PageRequest, work: &'scope Work) -> Self {
@@ -436,8 +440,16 @@ impl<'scope> SessionRequest<'scope> {
             request,
             policy: work.session.request_policy(),
             authority: RequestAuthority::Work(work),
+            #[cfg(feature = "browser")]
+            link_selector: None,
         }
     }
+    #[cfg(feature = "browser")]
+    pub(crate) fn with_link_selector(mut self, selector: Option<String>) -> Self {
+        self.link_selector = selector;
+        self
+    }
+
     /// Snapshots a complete request Policy without transferring ownership of the browser owner.
     /// Network choices must match the acquired Session; send rejects a different route.
     pub fn bind(mut self, policy: &Policy) -> Self {
@@ -532,6 +544,10 @@ impl<'scope> SessionRequest<'scope> {
     ) -> Result<request::Response, SessionRequestError> {
         let operation = work.operation()?;
         work.authorize(ActionKind::Navigate, self.request.target().as_str())?;
+        #[cfg(feature = "browser")]
+        if let Some(selector) = &self.link_selector {
+            work.authorize(ActionKind::Click, selector)?;
+        }
         self.policy
             .validate()
             .map_err(|_| SessionError::InvalidPolicy)?;
@@ -633,7 +649,14 @@ impl<'scope> SessionRequest<'scope> {
             };
             let sent = self
                 .request
-                .send_on_browser_control(&policy, &work.control, cancellation)
+                .send_on_browser_control(
+                    &policy,
+                    internal_web_capture::BrowserCaptureControl {
+                        control: &work.control,
+                        link_selector: self.link_selector.as_deref(),
+                    },
+                    cancellation,
+                )
                 .await;
             let response = match sent {
                 Ok(response) => response,

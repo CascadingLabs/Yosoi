@@ -23,6 +23,11 @@ identity, ephemeral runtime ledger, and raw results. Reviewed source mappings
 are never rewritten by CI. Mapping completeness, capability evidence, and
 individual-item evidence are reported separately.
 
+Python supports one-shot Search and its captured result models. Live Search
+paging and the manual Brave handoff are available in Rust and the CLI. The
+contract tracks those exact declarations as deferred Python work under
+[P-CAS-83](https://linear.app/cascadinglabs/project/050-web-search-surface-6694422e49b2).
+
 Normal Python 3.12, 3.13, and 3.14.8 wheels pass 282 SDK tests plus one expected
 free-threading skip. The 3.14.8t wheel passes all 283 tests, including a fresh
 interpreter and synchronized concurrent Contract validation without forcing the

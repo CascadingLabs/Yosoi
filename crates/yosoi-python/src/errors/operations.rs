@@ -207,6 +207,7 @@ pub fn search_send_error(py: Python<'_>, error: &SdkSearchSendError) -> PyErr {
     let (variant, details) = match error {
         E::Respectfulness(source) => ("Respectfulness", json!({"respectfulness":source})),
         E::NoProviderConfigured => ("NoProviderConfigured", json!({})),
+        E::ForeignContinuation => ("ForeignContinuation", json!({})),
         E::Policy(source) => {
             let (variant, details) = policy_error_details(source);
             (

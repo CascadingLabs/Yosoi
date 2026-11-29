@@ -1,4 +1,6 @@
-use std::{fmt, num::NonZeroU16};
+use std::{borrow::Cow, fmt, num::NonZeroU16};
+
+use url::Url;
 
 use crate::internal::web_capture::{RequestedWebTarget, WebUrlParseError};
 
@@ -20,6 +22,43 @@ impl SearchResultUrl {
     /// Borrows the validated URL text for as long as this value is retained.
     pub fn as_str(&self) -> &str {
         self.0.as_str()
+    }
+
+    pub(super) fn destination_key(&self) -> Cow<'_, str> {
+        let raw = self.as_str();
+        let Ok(mut url) = Url::parse(raw) else {
+            return Cow::Borrowed(raw);
+        };
+        if url.scheme() != "https"
+            || url.host_str() != Some("www.youtube.com")
+            || url.port().is_some()
+            || url.path() != "/watch"
+        {
+            return Cow::Borrowed(raw);
+        }
+        let Some(query) = url.query() else {
+            return Cow::Borrowed(raw);
+        };
+        let is_tracking = |part: &str| {
+            part == "ntb=1"
+                || part.strip_prefix("msockid=").is_some_and(|value| {
+                    value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+        };
+        let mut ids = url.query_pairs().filter(|(name, _)| name == "v");
+        if ids.next().is_none_or(|(_, id)| id.is_empty())
+            || ids.next().is_some()
+            || !query.split('&').any(is_tracking)
+        {
+            return Cow::Borrowed(raw);
+        }
+        let filtered = query
+            .split('&')
+            .filter(|part| !is_tracking(part))
+            .collect::<Vec<_>>()
+            .join("&");
+        url.set_query(Some(&filtered));
+        Cow::Owned(url.into())
     }
 
     /// Creates an independent target for explicit caller handoff to Requests.
@@ -76,6 +115,8 @@ impl fmt::Debug for SearchHitMetadata {
 #[derive(Clone, Eq, PartialEq, serde::Serialize)]
 pub struct SearchHit {
     url: SearchResultUrl,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    provider_link: bool,
     organic_rank: NonZeroU16,
     placement_index: NonZeroU16,
     metadata: SearchHitMetadata,
@@ -89,6 +130,7 @@ impl SearchHit {
     ) -> Self {
         Self {
             url,
+            provider_link: false,
             organic_rank,
             placement_index,
             metadata: SearchHitMetadata {
@@ -102,7 +144,29 @@ impl SearchHit {
         }
     }
 
-    /// Borrows the validated destination for an explicit later Request.
+    pub(in crate::internal::engine::search) fn offset(
+        mut self,
+        rank: u16,
+        placement: u16,
+    ) -> Option<Self> {
+        self.organic_rank = self.organic_rank.checked_add(rank)?;
+        self.placement_index = self.placement_index.checked_add(placement)?;
+        Some(self)
+    }
+
+    pub(in crate::internal::engine::search) const fn with_provider_link(mut self) -> Self {
+        self.provider_link = true;
+        self
+    }
+
+    /// Reports that the URL is an observed provider navigation link whose external
+    /// destination is unknown. The link may expire or show a provider interstitial.
+    pub const fn is_provider_link(&self) -> bool {
+        self.provider_link
+    }
+
+    /// Borrows the validated HTTP(S) link. Check whether it is a provider link
+    /// before treating it as an external result destination.
     pub const fn url(&self) -> &SearchResultUrl {
         &self.url
     }
@@ -238,7 +302,8 @@ pub enum SearchFeature {
         placement_index: NonZeroU16,
         /// Answer text shown by the provider, without factual verification.
         text: String,
-        /// Validated citation destinations; their contents have not been fetched.
+        /// Validated citation links, which may include provider redirect URLs.
+        /// Their destinations have not been fetched.
         citations: Vec<SearchResultUrl>,
     },
     /// A provider-displayed group of image results.
@@ -257,6 +322,25 @@ pub enum SearchFeature {
         /// Validated map destination, if supplied by the provider.
         map_url: Option<SearchResultUrl>,
     },
+}
+
+impl SearchFeature {
+    pub(super) const fn placement(&self) -> NonZeroU16 {
+        match self {
+            Self::Sponsored {
+                placement_index, ..
+            }
+            | Self::Answer {
+                placement_index, ..
+            }
+            | Self::ImageGallery {
+                placement_index, ..
+            }
+            | Self::LocalPack {
+                placement_index, ..
+            } => *placement_index,
+        }
+    }
 }
 
 impl fmt::Debug for SearchFeature {

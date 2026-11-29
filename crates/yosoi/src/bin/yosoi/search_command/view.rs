@@ -84,6 +84,8 @@ pub(super) struct HitView<'a> {
     pub(super) organic_rank: u16,
     pub(super) placement_index: u16,
     pub(super) url: &'a str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) provider_link: bool,
     pub(super) title: Option<&'a str>,
     pub(super) snippet: Option<&'a str>,
     pub(super) display_url: Option<&'a str>,
@@ -172,6 +174,8 @@ pub(super) struct ProviderView<'a> {
     pub(super) identity: ProviderIdentityView<'a>,
     pub(super) status: ProviderStatus,
     pub(super) coverage: Option<CoverageView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) continuation_failure: Option<&'static str>,
     pub(super) detail: Option<&'static str>,
     pub(super) profile: ProviderProfileView,
     pub(super) request_id: Option<String>,

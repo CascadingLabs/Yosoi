@@ -1,8 +1,11 @@
 use crate::registry::Registry as RuntimeRegistry;
 
-use crate::internal::engine::request::{execution::AttemptOutcome, new as new_request};
 use crate::internal::engine::search::{
     ProviderOutcome, ProviderResult, SearchFailure, SearchIssueKind, SearchProfileFacts,
+};
+use crate::internal::engine::{
+    Response,
+    request::{execution::AttemptOutcome, new as new_request},
 };
 use crate::internal::policy::Policy;
 use crate::internal::policy::policy::{DocumentRequest, ProfileSelectionKind, search::Provider};
@@ -19,39 +22,106 @@ pub(super) async fn execute_provider(
     cancellation: &CancellationToken,
     diagnostic_capture: bool,
 ) -> ProviderResult {
-    if job.provider == Provider::Google {
-        return execute_google(job, cancellation, diagnostic_capture).await;
+    #[cfg(feature = "browser")]
+    if let Some(tab) = job.duckduckgo.clone() {
+        return super::duckduckgo::start(job, tab, cancellation, diagnostic_capture).await;
     }
+    let (response, profile) = match send_provider_request(&job, cancellation).await {
+        Ok(sent) => sent,
+        Err(failed) => return *failed,
+    };
+    let mut job = job;
+    if let Ok(actual) = RequestedWebTarget::parse(response.requested_target()) {
+        job.provider_target = actual;
+    }
+    let result = if job.provider == Provider::Google {
+        interpret_google(&job, response, profile, cancellation, diagnostic_capture).await
+    } else {
+        interpret_standard(&job, response, profile, cancellation, diagnostic_capture).await
+    };
+    #[cfg(feature = "browser")]
+    if let Some(tab) = &job.link_tab
+        && !result.attempts().is_empty()
+        && !matches!(&result.outcome, ProviderOutcome::Results(page) if page.has_next_page())
+        && !(job.brave_verification
+            && matches!(
+                result.outcome,
+                ProviderOutcome::Failed(SearchFailure::Challenge | SearchFailure::RateLimited)
+            ))
+    {
+        let _ = tab.close_at(&job.provider_target).await;
+    }
+    result
+}
+
+async fn send_provider_request(
+    job: &ProviderJob,
+    cancellation: &CancellationToken,
+) -> Result<(Response, SearchProfileFacts), Box<ProviderResult>> {
+    let profile = job.profile;
+    #[cfg(feature = "browser")]
+    if let Some(tab) = &job.link_tab {
+        if let Ok(response) = tab
+            .send(
+                job.provider,
+                job.request.clone(),
+                &job.policy,
+                job.continuation,
+                cancellation,
+            )
+            .await
+        {
+            let mut profile = profile;
+            profile.effective_request_policy = Some(response.policy_snapshot().identity());
+            return Ok((response.into_internal(), profile));
+        }
+        let mut failed = super::failed_provider(&job.route, SearchFailure::TransportFailure);
+        failed.profile = profile;
+        if cancellation.is_cancelled() {
+            failed.outcome = ProviderOutcome::Cancelled;
+        }
+        return Err(Box::new(failed));
+    }
+
+    let bound = job.request.clone().bind(&job.policy);
+    let bound = match &job.registry {
+        Some(registry) => bound.with_registry(registry),
+        None => bound,
+    };
+    let bound = match &job.initial_operation {
+        Some(operation) => bound.with_initial_operation(operation.clone()),
+        None => bound,
+    };
+    bound
+        .send_cancellable(cancellation)
+        .await
+        .map(|response| (response, profile))
+        .map_err(|error| Box::new(request_error_result(&job.route, profile, &error)))
+}
+
+async fn interpret_standard(
+    job: &ProviderJob,
+    response: Response,
+    profile: SearchProfileFacts,
+    cancellation: &CancellationToken,
+    diagnostic_capture: bool,
+) -> ProviderResult {
     let ProviderJob {
-        initial_operation,
         registry,
         route,
         provider,
-        request,
         policy,
         provider_target,
         query,
         result_limit,
         output_limit,
-        profile,
+        ..
     } = job;
-    let bound = request.bind(&policy);
-    let bound = registry.as_ref().map_or_else(
-        || bound.clone(),
-        |registry| bound.clone().with_registry(registry),
-    );
-    let bound = match initial_operation {
-        Some(operation) => bound.with_initial_operation(operation),
-        None => bound,
-    };
-    let response = match bound.send_cancellable(cancellation).await {
-        Ok(response) => response,
-        Err(error) => return request_error_result(&route, profile, &error),
-    };
+    let (provider, result_limit, output_limit) = (*provider, *result_limit, *output_limit);
     let result = provider_result_from_response(
         provider,
-        &policy,
-        &provider_target,
+        policy,
+        provider_target,
         ProviderResponseLimits {
             results: result_limit,
             output_bytes: output_limit,
@@ -60,16 +130,22 @@ pub(super) async fn execute_provider(
         profile,
         &response,
     );
-    if !should_attempt_bing_recovery(
-        provider,
-        route.profile_selection_kind(),
-        &result.outcome,
-        &query,
-        cancellation.is_cancelled(),
-    ) {
+    if provider_target.as_str()
+        != super::super::target::provider_target(provider, query)
+            .ok()
+            .as_ref()
+            .map_or("", RequestedWebTarget::as_str)
+        || !should_attempt_bing_recovery(
+            provider,
+            route.profile_selection_kind(),
+            &result.outcome,
+            query,
+            cancellation.is_cancelled(),
+        )
+    {
         return result;
     }
-    let Some(shorter_query) = super::super::provider::bing::recovery_query(&query) else {
+    let Some(shorter_query) = super::super::provider::bing::recovery_query(query) else {
         return result;
     };
     let Ok(recovery_target) = super::super::target::provider_target(Provider::Bing, &shorter_query)
@@ -78,10 +154,10 @@ pub(super) async fn execute_provider(
     };
     execute_bing_recovery(
         result,
-        &policy,
+        policy,
         profile,
-        &provider_target,
-        &query,
+        provider_target,
+        query,
         recovery_target.as_str(),
         &recovery_target,
         shorter_query,
@@ -202,40 +278,26 @@ pub(super) async fn execute_bing_recovery(
     result
 }
 
-async fn execute_google(
-    job: ProviderJob,
+async fn interpret_google(
+    job: &ProviderJob,
+    response: Response,
+    profile: SearchProfileFacts,
     cancellation: &CancellationToken,
     diagnostic_capture: bool,
 ) -> ProviderResult {
     let ProviderJob {
-        initial_operation,
         registry,
-        route,
-        request,
         policy,
         provider_target,
         result_limit,
         output_limit,
-        profile,
         ..
     } = job;
-    let bound = request.bind(&policy);
-    let bound = match &registry {
-        Some(registry) => bound.with_registry(registry),
-        None => bound,
-    };
-    let bound = match initial_operation {
-        Some(operation) => bound.with_initial_operation(operation),
-        None => bound,
-    };
-    let response = match bound.send_cancellable(cancellation).await {
-        Ok(response) => response,
-        Err(error) => return request_error_result(&route, profile, &error),
-    };
+    let (result_limit, output_limit) = (*result_limit, *output_limit);
     let mut result = provider_result_from_response(
         Provider::Google,
-        &policy,
-        &provider_target,
+        policy,
+        provider_target,
         ProviderResponseLimits {
             results: result_limit,
             output_bytes: output_limit,
@@ -269,7 +331,7 @@ async fn execute_google(
     };
     let parsed = match super::super::provider::google::parse_rows(
         document,
-        &policy,
+        policy,
         provider_target.as_str(),
         result_limit,
     ) {
@@ -288,13 +350,33 @@ async fn execute_google(
             return result;
         }
     };
+    // The managed tab needs its request budget for the provider pages.
+    // Preserve opaque links for the caller without probing them while paging.
+    #[cfg(feature = "browser")]
+    let redirect_limit = if job.link_tab.is_some() {
+        0
+    } else {
+        result_limit
+    };
+    #[cfg(not(feature = "browser"))]
+    let redirect_limit = result_limit;
     let resolution = super::google_redirect::resolve(
         &parsed,
-        &policy,
+        policy,
         registry.as_ref(),
-        result_limit,
+        redirect_limit,
         cancellation,
     )
     .await;
-    super::google_redirect::apply(result, parsed, resolution, result_limit, output_limit)
+    let mut result =
+        super::google_redirect::apply(result, parsed, resolution, result_limit, output_limit);
+    super::super::page_evidence::enrich(
+        &mut result.outcome,
+        Provider::Google,
+        document,
+        policy,
+        provider_target.as_str(),
+        output_limit,
+    );
+    result
 }

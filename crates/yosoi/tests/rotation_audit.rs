@@ -29,7 +29,10 @@ async fn rejected_auto_audit_survives_registry_compaction_and_offline_restore() 
         .with_registry(&registry)
         .send()
         .await?;
-    let trace = response.rotation().ok_or("missing rejection audit")?;
+    let trace = response
+        .rotation()
+        .cloned()
+        .ok_or("missing rejection audit")?;
     assert_eq!(trace.search_request_id, response.request_id().to_string());
     assert_eq!(trace.cursor_before, None);
     assert_eq!(trace.cursor_after, None);
@@ -38,6 +41,7 @@ async fn rejected_auto_audit_survives_registry_compaction_and_offline_restore() 
     assert_eq!(trace.skipped.len(), 4);
     let archive = Archive::open(directory.path().join("archive")).await?;
     let evidence = response.save_diagnostics(&archive).await?;
+    drop(response);
     assert_eq!(evidence.records.len(), 0);
     let reference = evidence
         .rotation
@@ -50,13 +54,13 @@ async fn rejected_auto_audit_survives_registry_compaction_and_offline_restore() 
     let reopened = Archive::open(archive.root()).await?;
     assert_eq!(
         AutoRotationTrace::read_from(&reopened, &reference).await?,
-        *trace
+        trace
     );
     assert!(
         !path.exists(),
         "reading audit must not reopen or initialize Registry"
     );
-    let mut invalid = trace.clone();
+    let mut invalid = trace;
     invalid.cursor_after = Some(1);
     assert!(matches!(
         invalid.write_to(&reopened).await,

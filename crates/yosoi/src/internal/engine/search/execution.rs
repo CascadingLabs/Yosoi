@@ -17,8 +17,15 @@ use crate::internal::engine::search::{
 };
 
 mod auto;
+#[cfg(feature = "browser")]
+pub(super) mod duckduckgo;
+mod fill;
 mod google_redirect;
+#[cfg(feature = "browser")]
+pub(super) mod link_tab;
 mod output;
+#[cfg(feature = "browser")]
+mod paging_browser;
 mod prepare;
 mod provider;
 mod response;
@@ -45,12 +52,264 @@ impl BoundSearchRequest<'_> {
         &self,
         cancellation: &CancellationToken,
     ) -> Result<SearchResponse, super::SearchSendError> {
-        let started_at = Instant::now();
-        let maximum_elapsed = self.policy().search.maximum_elapsed();
-        let deadline = started_at
-            .checked_add(Duration::from_micros(maximum_elapsed.as_microseconds()))
-            .ok_or(SearchExecutionSetupError::DeadlineUnrepresentable)?;
+        let prepared = self.prepare()?;
+        self.send_prepared(prepared, cancellation, false).await
+    }
+
+    pub async fn send_filled(
+        &self,
+        cancellation: &CancellationToken,
+        brave_verification: bool,
+    ) -> Result<SearchResponse, super::SearchSendError> {
+        let prepared = self.prepare()?;
+        #[cfg(feature = "browser")]
+        let prepared = {
+            let mut prepared = prepared.with_managed_continuations();
+            if let Some(tabs) = &mut prepared.link_tabs {
+                tabs.brave_verification = brave_verification;
+            }
+            prepared
+        };
+        #[cfg(not(feature = "browser"))]
+        let _ = brave_verification;
+        self.send_prepared(prepared, cancellation, true).await
+    }
+
+    #[cfg(feature = "browser")]
+    pub async fn capture_verified_brave(
+        &self,
+        response: &mut SearchResponse,
+        previous: Option<&SearchResponse>,
+    ) -> Result<bool, super::SearchSendError> {
+        let prepared = self.prepare()?;
+        if response.request_id() != prepared.request_id()
+            || response.policy_identity() != prepared.policy_snapshot().identity()
+        {
+            return Err(super::SearchSendError::ForeignContinuation);
+        }
+        if response.selected_provider() != Some(Provider::Brave) {
+            return Ok(false);
+        }
+        if previous.is_some_and(|page| {
+            page.request_id() != response.request_id()
+                || page.policy_identity() != response.policy_identity()
+                || page.selected_provider() != Some(Provider::Brave)
+        }) {
+            return Err(super::SearchSendError::ForeignContinuation);
+        }
+        let published = previous
+            .and_then(|response| {
+                response
+                    .providers()
+                    .iter()
+                    .find(|item| item.provider() == Provider::Brave)
+            })
+            .and_then(|item| match item.outcome() {
+                ProviderOutcome::Results(page) => page.published(),
+                _ => None,
+            });
+        let Some(tab) = response
+            .link_tabs
+            .as_ref()
+            .filter(|tabs| tabs.brave_verification)
+            .and_then(|tabs| tabs.get(Provider::Brave))
+        else {
+            return Ok(false);
+        };
+        let Some(result) = response
+            .providers
+            .iter_mut()
+            .find(|item| item.provider() == Provider::Brave)
+        else {
+            return Ok(false);
+        };
+        if !matches!(
+            result.outcome,
+            ProviderOutcome::Failed(SearchFailure::Challenge | SearchFailure::RateLimited)
+        ) {
+            return Ok(false);
+        }
+        let search = &prepared.policy_snapshot().effective_policy().search;
+        let limit = usize::from(search.max_results_per_provider().get());
+        let output_limit = search.max_retained_content_bytes();
+        let bytes = output_limit
+            .as_usize()
+            .map_err(|_| SearchExecutionSetupError::OutputBudgetTooSmall)?;
+        let Some(policy) = prepared
+            .providers()
+            .iter()
+            .find(|route| route.provider() == Provider::Brave)
+            .and_then(|route| prepared.request_policy_for(route, output_limit))
+        else {
+            return Ok(false);
+        };
+        drop(prepared);
+        let Some((document, url)) = tab.observed_brave_page().await else {
+            return Ok(false);
+        };
+        let ProviderOutcome::Results(mut page) = super::parse_document(
+            Provider::Brave,
+            &document,
+            &policy,
+            url.as_str(),
+            limit,
+            bytes,
+        )
+        .outcome
+        else {
+            return Ok(false);
+        };
+        if let Some(published) = &published {
+            page.exclude_published(&published.destinations(), limit);
+            page.take_buffered_hits(limit);
+        }
+        if page.hits().is_empty() {
+            return Ok(false);
+        }
+        page.remember_published(published);
+        result.outcome = ProviderOutcome::Results(page);
+        Ok(true)
+    }
+
+    pub async fn send_next(
+        &self,
+        previous: &SearchResponse,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<SearchResponse>, super::SearchSendError> {
         let mut prepared = self.prepare()?;
+        if previous.request_id() != prepared.request_id()
+            || previous.policy_identity() != prepared.policy_snapshot().identity()
+        {
+            return Err(super::SearchSendError::ForeignContinuation);
+        }
+        let Some(provider) = previous.selected_provider() else {
+            return Ok(None);
+        };
+        let Some(page) = previous
+            .providers()
+            .iter()
+            .find_map(|result| match result.outcome() {
+                ProviderOutcome::Results(page) if result.provider() == provider => Some(page),
+                _ => None,
+            })
+        else {
+            return Ok(None);
+        };
+        prepared.published = page.published();
+        #[cfg(feature = "browser")]
+        {
+            prepared.link_tabs.clone_from(&previous.link_tabs);
+            prepared.duckduckgo.clone_from(&previous.duckduckgo);
+        }
+        if let Some(cached) = fill::buffered_response(&prepared, previous, provider, page) {
+            return self
+                .fill_prepared(cached, prepared, cancellation)
+                .await
+                .map(Some);
+        }
+        #[cfg(feature = "browser")]
+        if let Some(generation) = page.browser_cursor() {
+            let deadline = self.deadline()?;
+            let Some(result) = previous
+                .providers()
+                .iter()
+                .find(|result| result.provider() == provider)
+            else {
+                return Ok(None);
+            };
+            let search = &prepared.policy_snapshot().effective_policy().search;
+            let limit = usize::from(search.max_results_per_provider().get());
+            let bytes = search
+                .max_retained_content_bytes()
+                .as_usize()
+                .map_err(|_| SearchExecutionSetupError::OutputBudgetTooSmall)?;
+            let Some(tab) = &prepared.duckduckgo else {
+                return Ok(None);
+            };
+            let Some(next) = tab
+                .advance(result, generation, limit, bytes, deadline, cancellation)
+                .await
+            else {
+                return Ok(None);
+            };
+            let mut response = fill::continuation_response(&prepared, previous, provider, next);
+            fill::fill_response(
+                &mut response,
+                &mut prepared,
+                deadline,
+                cancellation,
+                self.diagnostic_capture(),
+            )
+            .await?;
+            return Ok(Some(response));
+        }
+        let Some(target) = page.continuation() else {
+            return Ok(None);
+        };
+        prepared.continuation = Some((provider, target.clone()));
+        self.send_prepared(prepared, cancellation, previous.fill_pages)
+            .await
+            .map(Some)
+    }
+
+    async fn send_prepared(
+        &self,
+        mut prepared: super::PreparedSearch,
+        cancellation: &CancellationToken,
+        fill_pages: bool,
+    ) -> Result<SearchResponse, super::SearchSendError> {
+        let deadline = self.deadline()?;
+        self.bind_registry(&mut prepared, cancellation, deadline)
+            .await?;
+        let mut response =
+            execute_prepared(&prepared, deadline, cancellation, self.diagnostic_capture()).await?;
+        if fill_pages {
+            fill::fill_response(
+                &mut response,
+                &mut prepared,
+                deadline,
+                cancellation,
+                self.diagnostic_capture(),
+            )
+            .await?;
+        }
+        Ok(response)
+    }
+
+    async fn fill_prepared(
+        &self,
+        mut response: SearchResponse,
+        mut prepared: super::PreparedSearch,
+        cancellation: &CancellationToken,
+    ) -> Result<SearchResponse, super::SearchSendError> {
+        let deadline = self.deadline()?;
+        self.bind_registry(&mut prepared, cancellation, deadline)
+            .await?;
+        fill::fill_response(
+            &mut response,
+            &mut prepared,
+            deadline,
+            cancellation,
+            self.diagnostic_capture(),
+        )
+        .await?;
+        Ok(response)
+    }
+
+    fn deadline(&self) -> Result<Instant, SearchExecutionSetupError> {
+        Instant::now()
+            .checked_add(Duration::from_micros(
+                self.policy().search.maximum_elapsed().as_microseconds(),
+            ))
+            .ok_or(SearchExecutionSetupError::DeadlineUnrepresentable)
+    }
+
+    async fn bind_registry(
+        &self,
+        prepared: &mut super::PreparedSearch,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<(), super::SearchSendError> {
         if self.policy().respectfulness.is_some() || self.policy().search.routing == Routing::Auto {
             prepared.registry = resolve_registry(
                 self.policy().respectfulness.as_ref(),
@@ -60,7 +319,7 @@ impl BoundSearchRequest<'_> {
             )
             .await?;
         }
-        execute_prepared(prepared, deadline, cancellation, self.diagnostic_capture()).await
+        Ok(())
     }
 }
 
@@ -206,7 +465,7 @@ pub(super) fn finish_rotation(
 }
 
 async fn execute_prepared(
-    prepared: super::PreparedSearch,
+    prepared: &super::PreparedSearch,
     deadline: Instant,
     cancellation: &CancellationToken,
     diagnostic_capture: bool,
@@ -234,8 +493,17 @@ async fn execute_prepared(
     let mut slots = Vec::with_capacity(provider_count);
     let mut jobs = VecDeque::with_capacity(provider_count);
     for (slot, route) in prepared.providers().iter().enumerate() {
+        if let Some((selected, _)) = &prepared.continuation
+            && route.provider() != *selected
+        {
+            slots.push(Some(ProviderResult::not_started(
+                route,
+                SearchUnavailableReason::NotSelected,
+            )));
+            continue;
+        }
         let (prebuilt, job) = prepare_provider_job(
-            &prepared,
+            prepared,
             route,
             output_limit,
             per_provider_output_limit,
@@ -252,15 +520,19 @@ async fn execute_prepared(
     }
 
     let mut rotation = None;
-    let selected_provider = route_jobs(
-        &prepared,
-        &mut jobs,
-        &mut slots,
-        cancellation,
-        deadline,
-        &mut rotation,
-    )
-    .await?;
+    let selected_provider = if let Some((provider, _)) = &prepared.continuation {
+        Some(*provider)
+    } else {
+        route_jobs(
+            prepared,
+            &mut jobs,
+            &mut slots,
+            cancellation,
+            deadline,
+            &mut rotation,
+        )
+        .await?
+    };
 
     // Retain ownership even when the scheduler discards a queued provider.
     let initial_operation = jobs
@@ -319,6 +591,11 @@ async fn execute_prepared(
     };
     finish_rotation(&mut rotation, &providers)?;
     Ok(SearchResponse {
+        #[cfg(feature = "browser")]
+        link_tabs: prepared.link_tabs.clone(),
+        #[cfg(feature = "browser")]
+        duckduckgo: prepared.duckduckgo.clone(),
+        fill_pages: false,
         rotation,
         routing: effective_search.routing,
         selected_provider,

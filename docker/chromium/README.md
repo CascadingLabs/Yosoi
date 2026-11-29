@@ -61,12 +61,11 @@ software rendering. Hardware GPU behavior is not covered by hosted smoke tests.
 
 The Debian 13 base is pinned by digest. Regular Debian Stable/security
 Chromium, chromium-common, and chromium-sandbox are pinned to
-`156.0.8078.47-1~deb13u1` for both architectures, as listed by
-[Debian](https://packages.debian.org/trixie/chromium). This is a normal browsing
-distribution, not Chrome for Testing. The repository's 2026-10-10 eligibility
-snapshot includes this M154 version; admitting Debian 13's distribution suffix
-preserves the exact version/age checks. It does not promote the historical
-M153 controller/CDP certification tuple.
+`156.0.8078.114-1~deb13u1` for both architectures, as listed by
+[Debian](https://packages.debian.org/trixie/chromium). This is Debian's
+security-updated regular browser. Its container smoke tests verify the
+packaged identity and sandbox. Browser-stack certification requires a
+separate review against the current browser baseline.
 
 Builds record package versions, browser version, and executable SHA-256 in
 `/usr/share/chromium-cdp`. Smoke evidence records these identities separately

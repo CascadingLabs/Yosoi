@@ -82,40 +82,10 @@ pub(super) fn render_human(
                 writeln!(writer, "  {status}{explanation}{status:#}")?;
             }
         }
-        for attempt in &provider.attempts {
-            if let Some(diagnostic) = attempt.parser_diagnostic {
-                writeln!(
-                    writer,
-                    "  {label}Parser stage:{label:#} {diagnostic:?}; Request: {}; Capture: {}",
-                    attempt.request_id, attempt.capture_id
-                )?;
-            }
-            if let Some(placement) = attempt.resolution_placement {
-                writeln!(
-                    writer,
-                    "  {label}Redirect resolution:{label:#} result placement {placement}, HTTP {}, Request {}, Capture {}",
-                    attempt
-                        .http_status
-                        .map_or_else(|| "unknown".to_owned(), |status| status.to_string()),
-                    attempt.request_id,
-                    attempt.capture_id
-                )?;
-            }
-            if let Some(diagnostic) = attempt.diagnostic {
-                writeln!(
-                    writer,
-                    "  {label}Request attempt:{label:#} {status}{diagnostic}{status:#}"
-                )?;
-                if let Some(advice) = browser_diagnostics::advice(diagnostic) {
-                    writeln!(writer, "  {status}{advice}{status:#}")?;
-                    writeln!(
-                        writer,
-                        "  {muted}Request: {}; Capture: {}{muted:#}",
-                        attempt.request_id, attempt.capture_id
-                    )?;
-                }
-            }
+        if let Some(failure) = provider.continuation_failure {
+            writeln!(writer, "  {label}Page fill stopped:{label:#} {failure}")?;
         }
+        render_attempts(writer, provider, theme)?;
         if let Some(acquisition) = provider.profile.acquisition {
             writeln!(
                 writer,
@@ -155,10 +125,15 @@ pub(super) fn render_human(
                 hit.organic_rank,
                 safe_terminal_text(title)
             )?;
-            if hit.title.is_some() {
+            if hit.title.is_some() || hit.provider_link {
+                let link_label = if hit.provider_link {
+                    "Provider link"
+                } else {
+                    "URL"
+                };
                 writeln!(
                     writer,
-                    "     {label}URL:{label:#} {value}{}{value:#}",
+                    "     {label}{link_label}:{label:#} {value}{}{value:#}",
                     safe_terminal_text(hit.url)
                 )?;
             }
@@ -201,6 +176,51 @@ pub(super) fn render_human(
             )?;
         }
         writeln!(writer)?;
+    }
+    Ok(())
+}
+
+fn render_attempts(
+    writer: &mut impl Write,
+    provider: &ProviderView<'_>,
+    theme: Theme,
+) -> io::Result<()> {
+    let label = theme.label;
+    let muted = theme.muted;
+    let status = theme.status(provider.status.label());
+    for attempt in &provider.attempts {
+        if let Some(diagnostic) = attempt.parser_diagnostic {
+            writeln!(
+                writer,
+                "  {label}Parser stage:{label:#} {diagnostic:?}; Request: {}; Capture: {}",
+                attempt.request_id, attempt.capture_id
+            )?;
+        }
+        if let Some(placement) = attempt.resolution_placement {
+            writeln!(
+                writer,
+                "  {label}Redirect resolution:{label:#} result placement {placement}, HTTP {}, Request {}, Capture {}",
+                attempt
+                    .http_status
+                    .map_or_else(|| "unknown".to_owned(), |status| status.to_string()),
+                attempt.request_id,
+                attempt.capture_id
+            )?;
+        }
+        if let Some(diagnostic) = attempt.diagnostic {
+            writeln!(
+                writer,
+                "  {label}Request attempt:{label:#} {status}{diagnostic}{status:#}"
+            )?;
+            if let Some(advice) = browser_diagnostics::advice(diagnostic) {
+                writeln!(writer, "  {status}{advice}{status:#}")?;
+                writeln!(
+                    writer,
+                    "  {muted}Request: {}; Capture: {}{muted:#}",
+                    attempt.request_id, attempt.capture_id
+                )?;
+            }
+        }
     }
     Ok(())
 }

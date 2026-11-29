@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "kind": "yosoi-scoped-python-sdk-contract",
   "sourceSnapshot": {
-    "revision": "1e45999208dcb73cf8baba34367595c2fd96f447",
-    "inventorySignature": "f8436a3dcbbe0cb926d1377d9f80f51faf06ec9fff625c5fe3ee6d77d4329353"
+    "revision": "b1aab443a2397325e514d885db2a50d53bfe779f",
+    "inventorySignature": "dfcdf733295c2366a36e6084ef1cb3d0c31c481024ed3f4868cb343dbfc1da3e"
   },
   "scope": {
     "crate": "yosoi",
@@ -5393,6 +5393,32 @@
         "rationale": "The live Python surface exposes the corresponding public target yosoi.policy.StopScope.",
         "review": null,
         "ledgerMappingSha256": "e36eb39f65599fd11215c6f0c5ae7339c31f99b75adeb9d5c5e829118da9f42e"
+      }
+    },
+    {
+      "id": "yosoi::Surface::from_search_result|function|trait:|occurrence:1",
+      "rustPath": "yosoi::Surface::from_search_result",
+      "kind": "function",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::Surface",
+      "signatureSha256": "6fb63ae3d0b056a16865637e734d1a8f3d7a65e5ae67d3d6f093c1e4bf6b3515",
+      "baselineStatus": "missing",
+      "symbolKey": "member:function:yosoi::Surface::from_search_result@signature:6fb63ae3d0b056a16865637e734d1a8f3d7a65e5ae67d3d6f093c1e4bf6b3515@source:c91b3508a5ba0728fd528f9842f12dec14aecc673f9dabed59ea98e1344881f3",
+      "classification": "deferred-beta-surface",
+      "mapping": {
+        "decision": "missing",
+        "pythonTarget": null,
+        "pythonTargetSha256": null,
+        "semanticEquivalent": null,
+        "rationale": null,
+        "review": null,
+        "ledgerMappingSha256": null
+      },
+      "deferredSurface": {
+        "root": "yosoi::Surface::from_search_result",
+        "issue": "P-CAS-83",
+        "rationale": "The live pager is available through Rust and the CLI. Python supports one-shot Search and captured result models."
       }
     },
     {
@@ -62254,6 +62280,32 @@
       }
     },
     {
+      "id": "yosoi::search::BoundSearchRequest::capture_verified_brave|function|trait:|occurrence:1",
+      "rustPath": "yosoi::search::BoundSearchRequest::capture_verified_brave",
+      "kind": "function",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::search::BoundSearchRequest",
+      "signatureSha256": "5da0b3211174c712a539423f87c4399e4feb94c42746d63d7b76325e57e01706",
+      "baselineStatus": "missing",
+      "symbolKey": "member:function:yosoi::search::BoundSearchRequest::capture_verified_brave@signature:5da0b3211174c712a539423f87c4399e4feb94c42746d63d7b76325e57e01706@source:23cc748f064c0d31f5147ec2845cd69c630e9c039443b641eedbef6e3109996a",
+      "classification": "deferred-beta-surface",
+      "mapping": {
+        "decision": "missing",
+        "pythonTarget": null,
+        "pythonTargetSha256": null,
+        "semanticEquivalent": null,
+        "rationale": null,
+        "review": null,
+        "ledgerMappingSha256": null
+      },
+      "deferredSurface": {
+        "root": "yosoi::search::BoundSearchRequest::capture_verified_brave",
+        "issue": "P-CAS-83",
+        "rationale": "The live pager is available through Rust and the CLI. Python supports one-shot Search and captured result models."
+      }
+    },
+    {
       "id": "yosoi::search::BoundSearchRequest::fmt|function|trait:Debug|occurrence:1",
       "rustPath": "yosoi::search::BoundSearchRequest::fmt",
       "kind": "function",
@@ -62366,6 +62418,84 @@
         "rationale": "Rust method maps to the matching Python method/property yosoi.search.BoundSearchRequest.send.",
         "review": null,
         "ledgerMappingSha256": "c09ada38d887b75600f7877f1b6c5e0cee8ae7e3fb1214f17aa703678731a8e1"
+      }
+    },
+    {
+      "id": "yosoi::search::BoundSearchRequest::send_filled|function|trait:|occurrence:1",
+      "rustPath": "yosoi::search::BoundSearchRequest::send_filled",
+      "kind": "function",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::search::BoundSearchRequest",
+      "signatureSha256": "ad0d748aa298a839c630162f0b73649349b9fcf1d64d57b53cf6a4177d27340b",
+      "baselineStatus": "missing",
+      "symbolKey": "member:function:yosoi::search::BoundSearchRequest::send_filled@signature:ad0d748aa298a839c630162f0b73649349b9fcf1d64d57b53cf6a4177d27340b@source:fe129232bf9df3a65bb2160713ab2929d65e32a28a1d4ba859f9aa1cb481797e",
+      "classification": "deferred-beta-surface",
+      "mapping": {
+        "decision": "missing",
+        "pythonTarget": null,
+        "pythonTargetSha256": null,
+        "semanticEquivalent": null,
+        "rationale": null,
+        "review": null,
+        "ledgerMappingSha256": null
+      },
+      "deferredSurface": {
+        "root": "yosoi::search::BoundSearchRequest::send_filled",
+        "issue": "P-CAS-83",
+        "rationale": "The live pager is available through Rust and the CLI. Python supports one-shot Search and captured result models."
+      }
+    },
+    {
+      "id": "yosoi::search::BoundSearchRequest::send_next|function|trait:|occurrence:1",
+      "rustPath": "yosoi::search::BoundSearchRequest::send_next",
+      "kind": "function",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::search::BoundSearchRequest",
+      "signatureSha256": "52a5c257f53c6851490bd17ebd365b56daca88b5825cd8c722248c1fa37e54be",
+      "baselineStatus": "missing",
+      "symbolKey": "member:function:yosoi::search::BoundSearchRequest::send_next@signature:52a5c257f53c6851490bd17ebd365b56daca88b5825cd8c722248c1fa37e54be@source:fcdba636e46d18e5840f48e4bfee3e3f474f56fce81ab58df8ee2c81c719376e",
+      "classification": "deferred-beta-surface",
+      "mapping": {
+        "decision": "missing",
+        "pythonTarget": null,
+        "pythonTargetSha256": null,
+        "semanticEquivalent": null,
+        "rationale": null,
+        "review": null,
+        "ledgerMappingSha256": null
+      },
+      "deferredSurface": {
+        "root": "yosoi::search::BoundSearchRequest::send_next",
+        "issue": "P-CAS-83",
+        "rationale": "The live pager is available through Rust and the CLI. Python supports one-shot Search and captured result models."
+      }
+    },
+    {
+      "id": "yosoi::search::BoundSearchRequest::send_with_brave_verification|function|trait:|occurrence:1",
+      "rustPath": "yosoi::search::BoundSearchRequest::send_with_brave_verification",
+      "kind": "function",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::search::BoundSearchRequest",
+      "signatureSha256": "8472fd0ca9584e384b4bfa2ac93fc916f3dc6ab9d6a45e68e1234ae78177a5b5",
+      "baselineStatus": "missing",
+      "symbolKey": "member:function:yosoi::search::BoundSearchRequest::send_with_brave_verification@signature:8472fd0ca9584e384b4bfa2ac93fc916f3dc6ab9d6a45e68e1234ae78177a5b5@source:a6780c5e488fb569fab5c3b988885cf296ba103095491ee44046faeb747af015",
+      "classification": "deferred-beta-surface",
+      "mapping": {
+        "decision": "missing",
+        "pythonTarget": null,
+        "pythonTargetSha256": null,
+        "semanticEquivalent": null,
+        "rationale": null,
+        "review": null,
+        "ledgerMappingSha256": null
+      },
+      "deferredSurface": {
+        "root": "yosoi::search::BoundSearchRequest::send_with_brave_verification",
+        "issue": "P-CAS-83",
+        "rationale": "The live pager is available through Rust and the CLI. Python supports one-shot Search and captured result models."
       }
     },
     {
@@ -63467,7 +63597,7 @@
       "mapping": {
         "decision": "mapped",
         "pythonTarget": "yosoi.search.Results",
-        "pythonTargetSha256": "2eb5ddf26186703a373e181770b7e57b95bea78e0c32cb76f47a3d174ca9ae80",
+        "pythonTargetSha256": "b08d794b4458c75493465056412e265db7e6b807b12b6c6a837a415d97a8b881",
         "semanticEquivalent": null,
         "rationale": "Rust variant Results maps to the corresponding Python tagged value yosoi.search.Results. The Python discriminator value is 'status=results'.",
         "review": null,
@@ -63588,7 +63718,7 @@
       "mapping": {
         "decision": "mapped",
         "pythonTarget": "yosoi.search.ProviderOutcome",
-        "pythonTargetSha256": "5c1d16b177c5d398f868af0e49691a7c3f2090cd220904d7c8618c2a4307e83c",
+        "pythonTargetSha256": "01f7919107ba18d0d73206fd2d43794eb99033815b9d73cd67e2e56f6206f8b8",
         "semanticEquivalent": null,
         "rationale": "The live Python surface exposes the corresponding public target yosoi.search.ProviderOutcome.",
         "review": null,
@@ -66470,7 +66600,7 @@
       "mapping": {
         "decision": "language-specific",
         "pythonTarget": "yosoi.search.SearchHit",
-        "pythonTargetSha256": "64a8d61fe63bd0d8fa1cdb005ddf7921c9096a14c254046133267ff1544e69b5",
+        "pythonTargetSha256": "e93122e02fbc88a66cd0a50faa913681db587ebd44efd330a0edceeb3b125624",
         "semanticEquivalent": null,
         "rationale": "Rust PartialEq compares the public value fields; Python model equality is a candidate semantic equivalent requiring owner review and per-symbol conformance.",
         "review": {
@@ -66499,7 +66629,7 @@
       "mapping": {
         "decision": "language-specific",
         "pythonTarget": "yosoi.search.SearchHit",
-        "pythonTargetSha256": "64a8d61fe63bd0d8fa1cdb005ddf7921c9096a14c254046133267ff1544e69b5",
+        "pythonTargetSha256": "e93122e02fbc88a66cd0a50faa913681db587ebd44efd330a0edceeb3b125624",
         "semanticEquivalent": null,
         "rationale": "Rust Debug formatting and Python formatting are language-specific; owner review may accept the inspection behavior, but exact string equality is not claimed.",
         "review": {
@@ -66512,6 +66642,27 @@
       "mechanic": {
         "rationale": "Rust Debug provides a diagnostic representation.",
         "equivalentCapability": "Python repr(value) is the corresponding diagnostic representation where the SDK exposes the value."
+      }
+    },
+    {
+      "id": "yosoi::search::SearchHit::is_provider_link|function|trait:|occurrence:1",
+      "rustPath": "yosoi::search::SearchHit::is_provider_link",
+      "kind": "function",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::search::SearchHit",
+      "signatureSha256": "2a5f7bc99df7cc46f1a805efbdafff407a1bfada8760a8162b67ab3365987b91",
+      "baselineStatus": "mapped",
+      "symbolKey": "member:function:yosoi::search::SearchHit::is_provider_link@signature:2a5f7bc99df7cc46f1a805efbdafff407a1bfada8760a8162b67ab3365987b91@source:dd979c53ad44dfe6ffc78f7b8895ff1f36d1c374d7e1c89125793fe9af0128be",
+      "classification": "sdk",
+      "mapping": {
+        "decision": "mapped",
+        "pythonTarget": "yosoi.search.SearchHit.provider_link",
+        "pythonTargetSha256": "f07c52b91670b7ed705cd95b7490d46a1b62cc48875d181a19d27296108baad1",
+        "semanticEquivalent": null,
+        "rationale": "Both surfaces identify an opaque provider-owned result link with the same boolean.",
+        "review": null,
+        "ledgerMappingSha256": "e1d4b4e726f658884bcdc5f61977c53bc69604a591e8e0c87a130d8f37e372a2"
       }
     },
     {
@@ -67022,7 +67173,7 @@
       "mapping": {
         "decision": "mapped",
         "pythonTarget": "yosoi.search.SearchHit",
-        "pythonTargetSha256": "64a8d61fe63bd0d8fa1cdb005ddf7921c9096a14c254046133267ff1544e69b5",
+        "pythonTargetSha256": "e93122e02fbc88a66cd0a50faa913681db587ebd44efd330a0edceeb3b125624",
         "semanticEquivalent": null,
         "rationale": "The live Python surface exposes the corresponding public target yosoi.search.SearchHit.",
         "review": null,
@@ -67565,6 +67716,27 @@
       }
     },
     {
+      "id": "yosoi::search::SearchPage::continuation_failure|function|trait:|occurrence:1",
+      "rustPath": "yosoi::search::SearchPage::continuation_failure",
+      "kind": "function",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::search::SearchPage",
+      "signatureSha256": "1ec2715e1dee55684270cd68a35e22cb292b5333357d06e50f9233dfd22a30ce",
+      "baselineStatus": "mapped",
+      "symbolKey": "member:function:yosoi::search::SearchPage::continuation_failure@signature:1ec2715e1dee55684270cd68a35e22cb292b5333357d06e50f9233dfd22a30ce@source:99fde8439f286c6b8c2adf4cdf2b888106646cf00790ea26c3f12a53b787f909",
+      "classification": "sdk",
+      "mapping": {
+        "decision": "mapped",
+        "pythonTarget": "yosoi.search.SearchPage.continuation_failure",
+        "pythonTargetSha256": "70152f45441a90dfdc8a30d00af0a6da31dd55600b9754b62c2c4cfc30e6a90c",
+        "semanticEquivalent": null,
+        "rationale": "Both surfaces retain the optional reason a provider continuation stopped.",
+        "review": null,
+        "ledgerMappingSha256": "ef09b686a1d0b062428820f1f88337f25d3dbe6cf68134163e01f877aee1c90f"
+      }
+    },
+    {
       "id": "yosoi::search::SearchPage::coverage|function|trait:|occurrence:1",
       "rustPath": "yosoi::search::SearchPage::coverage",
       "kind": "function",
@@ -67599,7 +67771,7 @@
       "mapping": {
         "decision": "language-specific",
         "pythonTarget": "yosoi.search.SearchPage",
-        "pythonTargetSha256": "dc032bddb851c5d7af70f7aadeda95af495eafb1c2d2c63a1e0df501efd29303",
+        "pythonTargetSha256": "8ccf4cf0a21f34e4dfcff70e185606d64170729923db1e6f8d72b218dad421dc",
         "semanticEquivalent": null,
         "rationale": "Rust PartialEq compares the public value fields; Python model equality is a candidate semantic equivalent requiring owner review and per-symbol conformance.",
         "review": {
@@ -67649,7 +67821,7 @@
       "mapping": {
         "decision": "language-specific",
         "pythonTarget": "yosoi.search.SearchPage",
-        "pythonTargetSha256": "dc032bddb851c5d7af70f7aadeda95af495eafb1c2d2c63a1e0df501efd29303",
+        "pythonTargetSha256": "8ccf4cf0a21f34e4dfcff70e185606d64170729923db1e6f8d72b218dad421dc",
         "semanticEquivalent": null,
         "rationale": "Rust Debug formatting and Python formatting are language-specific; owner review may accept the inspection behavior, but exact string equality is not claimed.",
         "review": {
@@ -67662,6 +67834,32 @@
       "mechanic": {
         "rationale": "Rust Debug provides a diagnostic representation.",
         "equivalentCapability": "Python repr(value) is the corresponding diagnostic representation where the SDK exposes the value."
+      }
+    },
+    {
+      "id": "yosoi::search::SearchPage::has_next_page|function|trait:|occurrence:1",
+      "rustPath": "yosoi::search::SearchPage::has_next_page",
+      "kind": "function",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::search::SearchPage",
+      "signatureSha256": "a17a33407a70bfc5ec1f8d4a4dbab2dd19c74212737fae3153dfa1f1447125c6",
+      "baselineStatus": "missing",
+      "symbolKey": "member:function:yosoi::search::SearchPage::has_next_page@signature:a17a33407a70bfc5ec1f8d4a4dbab2dd19c74212737fae3153dfa1f1447125c6@source:485cfc26a3bfc907a5ad7a7ead09d4ac81e120789fb5f55b9f39306c2d0682b2",
+      "classification": "deferred-beta-surface",
+      "mapping": {
+        "decision": "missing",
+        "pythonTarget": null,
+        "pythonTargetSha256": null,
+        "semanticEquivalent": null,
+        "rationale": null,
+        "review": null,
+        "ledgerMappingSha256": null
+      },
+      "deferredSurface": {
+        "root": "yosoi::search::SearchPage::has_next_page",
+        "issue": "P-CAS-83",
+        "rationale": "The live pager is available through Rust and the CLI. Python supports one-shot Search and captured result models."
       }
     },
     {
@@ -67745,7 +67943,7 @@
       "mapping": {
         "decision": "mapped",
         "pythonTarget": "yosoi.search.SearchPage",
-        "pythonTargetSha256": "dc032bddb851c5d7af70f7aadeda95af495eafb1c2d2c63a1e0df501efd29303",
+        "pythonTargetSha256": "8ccf4cf0a21f34e4dfcff70e185606d64170729923db1e6f8d72b218dad421dc",
         "semanticEquivalent": null,
         "rationale": "The live Python surface exposes the corresponding public target yosoi.search.SearchPage.",
         "review": null,
@@ -70664,6 +70862,32 @@
       }
     },
     {
+      "id": "yosoi::search::SearchResponse::close_continuation|function|trait:|occurrence:1",
+      "rustPath": "yosoi::search::SearchResponse::close_continuation",
+      "kind": "function",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::search::SearchResponse",
+      "signatureSha256": "3092d23b23a136fbb634750e746612f1690ef5cc94aab61ca1f4b72dd1346c3f",
+      "baselineStatus": "missing",
+      "symbolKey": "member:function:yosoi::search::SearchResponse::close_continuation@signature:3092d23b23a136fbb634750e746612f1690ef5cc94aab61ca1f4b72dd1346c3f@source:5f0b142de1f3602f357a52ddc0df7b3f4ff2a52aca259f054479d21dc499ba13",
+      "classification": "deferred-beta-surface",
+      "mapping": {
+        "decision": "missing",
+        "pythonTarget": null,
+        "pythonTargetSha256": null,
+        "semanticEquivalent": null,
+        "rationale": null,
+        "review": null,
+        "ledgerMappingSha256": null
+      },
+      "deferredSurface": {
+        "root": "yosoi::search::SearchResponse::close_continuation",
+        "issue": "P-CAS-83",
+        "rationale": "The live pager is available through Rust and the CLI. Python supports one-shot Search and captured result models."
+      }
+    },
+    {
       "id": "yosoi::search::SearchResponse::fmt|function|trait:Debug|occurrence:1",
       "rustPath": "yosoi::search::SearchResponse::fmt",
       "kind": "function",
@@ -71167,6 +71391,28 @@
         "rationale": "The existing native exception maps through rust_error_details(error) to typed RustErrorDetails; the variant tag and every public payload field are retained.",
         "review": null,
         "ledgerMappingSha256": "af41e928c6648933039f6ec82f3998eed0a1669e31b3898eff405311854990d3",
+        "outputBindingKind": "error-details"
+      }
+    },
+    {
+      "id": "yosoi::search::SearchSendError::ForeignContinuation|variant|trait:|occurrence:1",
+      "rustPath": "yosoi::search::SearchSendError::ForeignContinuation",
+      "kind": "variant",
+      "trait": null,
+      "surface": "member",
+      "parentRustPath": "yosoi::search::SearchSendError",
+      "signatureSha256": "4731083eb74812940bdfac47eb1705f872d6882e36f7b824118f4ba2e53b0e50",
+      "baselineStatus": "mapped",
+      "symbolKey": "member:variant:yosoi::search::SearchSendError::ForeignContinuation@signature:4731083eb74812940bdfac47eb1705f872d6882e36f7b824118f4ba2e53b0e50@source:57d4acdb44d8bcfb0c75c324d158c538a897713fb69fbdf79b04063c451c469d",
+      "classification": "sdk",
+      "mapping": {
+        "decision": "mapped",
+        "pythonTarget": "yosoi.errors.SearchError",
+        "pythonTargetSha256": "dc26cd36b3359bdba7ac8885e002212dbb10e983d053ebbd64d9bf031c235ba6",
+        "semanticEquivalent": "Python raises SearchError with RustErrorDetails.variant set to ForeignContinuation.",
+        "rationale": "The native exception preserves the ForeignContinuation variant in RustErrorDetails.",
+        "review": null,
+        "ledgerMappingSha256": "580d2ab888d7af4e76718a1b9ff98ebf5fb949080ac6c41b96a323cfd7325058",
         "outputBindingKind": "error-details"
       }
     },

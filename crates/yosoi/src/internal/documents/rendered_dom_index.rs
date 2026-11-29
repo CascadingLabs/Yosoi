@@ -54,6 +54,9 @@ pub(super) fn build_index(
                     id: *id,
                     parent: parent_element,
                     children: Vec::new(),
+                    subtree_end: element_index
+                        .checked_add(1)
+                        .ok_or(RenderedDomParseError::NodeCountOverflow)?,
                     namespace_uri: namespace_uri.clone(),
                     tag_name: tag_name.clone(),
                     attributes: attributes
@@ -112,11 +115,16 @@ pub(super) fn build_index(
         let Some(child) = elements.get(element_index) else {
             return Err(RenderedDomParseError::InvalidParentChild);
         };
-        if let (Some(parent_index), Some(range)) = (child.parent, child.text_range) {
+        if let Some(parent_index) = child.parent {
+            let subtree_end = child.subtree_end;
+            let text_range = child.text_range;
             let parent = elements
                 .get_mut(parent_index)
                 .ok_or(RenderedDomParseError::InvalidParentChild)?;
-            merge_range(&mut parent.text_range, range);
+            parent.subtree_end = parent.subtree_end.max(subtree_end);
+            if let Some(range) = text_range {
+                merge_range(&mut parent.text_range, range);
+            }
         }
     }
 
