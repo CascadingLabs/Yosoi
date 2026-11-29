@@ -259,6 +259,13 @@ field `json_document`; its serialized name remains `json`. Each policy selects
 `max_bytes`, `max_depth`, `max_nodes`, `overview_depth` and `response_bytes`.
 Root depth is zero. Overview depth is capped to the selected tree depth.
 
+Set `DocumentPolicy.context_tokens` in Rust or Python to add a context ceiling
+to one representation. This counts each serialized UTF-8 byte as one token,
+a conservative bound for byte-based tokenizers. It applies to the evidence
+result, including any continuation. The caller budgets its prompt, history,
+and framing separately. A read that fits within the active limits can return
+without a continuation.
+
 Capture/preparation limits and read-response limits are independent. Oversized
 supplied documents and DOM captures fail explicitly; they are not silently
 truncated. AX uses Chrome's native depth-limited capture and retains partial

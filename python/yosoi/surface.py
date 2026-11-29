@@ -181,6 +181,17 @@ class DocumentPolicy(ImmutableModel):
         description="Maximum complete serialized read-result bytes.",
     )
 
+    context_tokens: int | None = Field(
+        default=None,
+        strict=True,
+        ge=512,
+        description=(
+            "Optional per-result context ceiling for byte-based tokenizers. "
+            "Each serialized UTF-8 byte counts as one token conservatively. "
+            "Reserve context separately for prompts, history, and framing."
+        ),
+    )
+
     def limits(self) -> Limits:
         """Return preparation bounds with overview depth capped to tree depth."""
         return Limits(

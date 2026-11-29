@@ -62,7 +62,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fmt,
+    fmt, mem,
     sync::Arc,
 };
 use thiserror::Error;
@@ -499,7 +499,7 @@ impl Surface {
         policies.validate()?;
         let policy = policies.for_document(document);
         let mut surface = Self::with_limits(document, policy.limits()?)?;
-        surface.response_bytes = Some(policy.response_bytes);
+        surface.response_bytes = Some(policy.response_limit());
         Ok(surface)
     }
     /// Returns the exact immutable capture identity.
@@ -735,10 +735,14 @@ impl Surface {
             next: None,
             coverage: self.coverage().clone(),
         };
+        let mut entries_bytes = 0usize;
         for id in ids.iter().skip(offset).take(budget.items.clamp(1, 100)) {
-            page.entries.push(self.entry(*id)?);
+            let entry = self.entry(*id)?;
+            let candidate_bytes = entries_bytes
+                .saturating_add(usize::from(!page.entries.is_empty()))
+                .saturating_add(encoded(&entry)?.len());
             let next = offset
-                .checked_add(page.entries.len())
+                .checked_add(page.entries.len().saturating_add(1))
                 .ok_or(SurfaceError::Limit("page arithmetic"))?;
             page.next = (next < ids.len()).then(|| Continuation {
                 capture: self.identity().into(),
@@ -747,11 +751,19 @@ impl Surface {
                 query: query.into(),
                 offset: next,
             });
-            page.omitted = ids.len().saturating_sub(page.entries.len());
-            if encoded(&page)?.len() > budget.bytes {
-                page.entries.pop();
+            page.omitted = ids
+                .len()
+                .saturating_sub(page.entries.len().saturating_add(1));
+            // The empty array already accounts for its brackets. Each entry is
+            // serialized once, with its comma accounted for in the running sum.
+            let entries = mem::take(&mut page.entries);
+            let envelope_bytes = encoded(&page)?.len();
+            page.entries = entries;
+            if envelope_bytes.saturating_add(candidate_bytes) > budget.bytes {
                 break;
             }
+            page.entries.push(entry);
+            entries_bytes = candidate_bytes;
         }
         if page.entries.is_empty() && offset < ids.len() {
             return Err(SurfaceError::BudgetTooSmall);

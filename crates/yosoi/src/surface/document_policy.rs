@@ -20,6 +20,13 @@ pub struct DocumentPolicy {
     pub overview_depth: usize,
     /// Maximum serialized read-result bytes, independent of capture retention.
     pub response_bytes: usize,
+    /// Optional per-result context ceiling for byte-based tokenizers.
+    ///
+    /// Each serialized UTF-8 byte counts as one token for this conservative
+    /// ceiling. Callers reserve room separately for prompts, conversation
+    /// history, and transport framing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<usize>,
 }
 impl Default for DocumentPolicy {
     fn default() -> Self {
@@ -29,6 +36,7 @@ impl Default for DocumentPolicy {
             max_nodes: 100_000,
             overview_depth: 6,
             response_bytes: 65_536,
+            context_tokens: None,
         }
     }
 }
@@ -49,6 +57,7 @@ impl DocumentPolicy {
             || !(1..=maximum.nodes).contains(&self.max_nodes)
             || self.overview_depth > maximum.depth
             || !(512..=65_536).contains(&self.response_bytes)
+            || self.context_tokens.is_some_and(|tokens| tokens < 512)
         {
             return Err(SurfaceError::Invalid(
                 "invalid document policy limits".into(),
@@ -66,9 +75,14 @@ impl DocumentPolicy {
             overview_depth: self.overview_depth.min(self.max_depth),
         })
     }
+    pub(super) fn response_limit(self) -> usize {
+        self.response_bytes
+            .min(self.context_tokens.unwrap_or(usize::MAX))
+    }
+
     pub(super) fn budget(self, requested: Budget) -> Budget {
         Budget {
-            bytes: requested.bytes.min(self.response_bytes),
+            bytes: requested.bytes.min(self.response_limit()),
             items: requested.items,
         }
     }

@@ -32,7 +32,12 @@ requests. Search is literal, and continuations remain bound to their original
 operation and scope. `--max-bytes`, `--max-depth`, `--max-nodes` and
 `--overview-depth` limit preparation; `--response-bytes` limits each complete
 shared-read result independently. The outer JSON Lines reply budget remains
-bounded as described below. This local reader exposes no live actions. Use
+bounded as described below. On `document`, `web`, and `native-web`, use
+`--context-tokens 4096` to place an additional ceiling on each evidence read.
+For byte-based tokenizers, the CLI conservatively counts each serialized
+UTF-8 byte as one token. Existing byte, item, and transport limits still
+apply. Reserve space for prompts, history, and tool framing separately.
+This local reader exposes no live actions. Use
 `surface web` only when the owning browser binding is needed for live effects.
 
 ## Open a web surface

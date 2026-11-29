@@ -78,6 +78,9 @@ enum SurfaceCommand {
         /// Maximum complete serialized shared-read result bytes.
         #[arg(long, default_value_t = 65_536)]
         response_bytes: usize,
+        /// Conservative context ceiling for serialized evidence, at one token per UTF-8 byte.
+        #[arg(long, value_parser = context_token_limit)]
+        context_tokens: Option<usize>,
     },
     /// Keep a browser alive; read JSON commands on stdin and emit JSON replies.
     #[command(alias = "drive")]
@@ -94,6 +97,9 @@ enum SurfaceCommand {
         /// Enable archive policy, checkpoint each command, and export output/surface.yosoi on close.
         #[arg(long)]
         archive: Option<PathBuf>,
+        /// Conservative context ceiling for serialized evidence, at one token per UTF-8 byte.
+        #[arg(long, value_parser = context_token_limit)]
+        context_tokens: Option<usize>,
     },
     /// Open a managed native Session with qualified Chrome CDP event support.
     NativeWeb {
@@ -121,6 +127,9 @@ enum SurfaceCommand {
         /// JSON file with NetworkObservationPolicy filters, redaction and independent bounds.
         #[arg(long)]
         network_policy: Option<PathBuf>,
+        /// Conservative context ceiling for serialized evidence, at one token per UTF-8 byte.
+        #[arg(long, value_parser = context_token_limit)]
+        context_tokens: Option<usize>,
     },
     /// Explore an immutable local video through the shared bounded read protocol.
     Video {
@@ -301,14 +310,11 @@ async fn drive(mut surface: impl SurfaceConnection) -> Result<()> {
 async fn drive_native(
     url: String,
     headless: bool,
-    output: PathBuf,
-    archive: Option<PathBuf>,
+    mut surface_policy: SurfacePolicy,
     retain_network_bodies: bool,
     network_policy_file: Option<PathBuf>,
-    record: bool,
+    recording_dir: Option<PathBuf>,
 ) -> Result<()> {
-    let recording_dir = record.then(|| output.join("recording"));
-    let mut surface_policy = policy(output, archive);
     if let Some(path) = network_policy_file {
         surface_policy.network_observation = serde_json::from_slice(&fs::read(path)?)?;
     }
@@ -664,6 +670,29 @@ fn policy(output: PathBuf, archive: Option<PathBuf>) -> SurfacePolicy {
         ..SurfacePolicy::default()
     }
 }
+fn context_token_limit(raw: &str) -> StdResult<usize, String> {
+    raw.parse()
+        .ok()
+        .filter(|tokens| *tokens >= 512)
+        .ok_or_else(|| "context token limit must be at least 512".into())
+}
+
+fn browser_policy(
+    output: PathBuf,
+    archive: Option<PathBuf>,
+    context_tokens: Option<usize>,
+) -> SurfacePolicy {
+    let mut policy = policy(output, archive);
+    for representation in [
+        &mut policy.documents.dom,
+        &mut policy.documents.ax,
+        &mut policy.documents.network,
+    ] {
+        representation.context_tokens = context_tokens;
+    }
+    policy
+}
+
 pub async fn run(args: SurfaceArgs) -> anyhow::Result<ExitCode> {
     let result: Result<()> = match args.command {
         SurfaceCommand::Document {
@@ -677,6 +706,7 @@ pub async fn run(args: SurfaceArgs) -> anyhow::Result<ExitCode> {
             max_nodes,
             overview_depth,
             response_bytes,
+            context_tokens,
         } => {
             read_document(
                 format,
@@ -690,6 +720,7 @@ pub async fn run(args: SurfaceArgs) -> anyhow::Result<ExitCode> {
                     max_nodes,
                     overview_depth,
                     response_bytes,
+                    context_tokens,
                 },
             )
             .await
@@ -699,9 +730,15 @@ pub async fn run(args: SurfaceArgs) -> anyhow::Result<ExitCode> {
             headless,
             output,
             archive,
+            context_tokens,
         } => {
             Box::pin(drive(
-                BrowserSurface::open(&url, policy(output, archive), headless).await?,
+                BrowserSurface::open(
+                    &url,
+                    browser_policy(output, archive, context_tokens),
+                    headless,
+                )
+                .await?,
             ))
             .await
         }
@@ -713,15 +750,16 @@ pub async fn run(args: SurfaceArgs) -> anyhow::Result<ExitCode> {
             network_bodies,
             network_policy,
             record,
+            context_tokens,
         } => {
+            let recording_dir = record.then(|| output.join("recording"));
             Box::pin(drive_native(
                 url,
                 headless,
-                output,
-                archive,
+                browser_policy(output, archive, context_tokens),
                 network_bodies,
                 network_policy,
-                record,
+                recording_dir,
             ))
             .await
         }

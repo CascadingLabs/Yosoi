@@ -154,12 +154,19 @@ def test_network_schema_string_in_ordinary_json_does_not_select_network_semantic
     assert result.data.coverage.complete
 
 
-def test_prepared_document_read_cap_survives_shared_reader():
+@pytest.mark.parametrize(
+    "policy",
+    [
+        sf.DocumentPolicy(response_bytes=1024),
+        sf.DocumentPolicy(response_bytes=4096, context_tokens=1024),
+    ],
+)
+def test_prepared_document_read_cap_survives_shared_reader(policy):
     document = ys.Document.html("many", "<button>Needle</button>" * 30)
     index = sf.Surface.with_policy(
         document,
         sf.DocumentPolicies(
-            html=sf.DocumentPolicy(response_bytes=1024),
+            html=policy,
         ),
     )
     page = index.find("Needle", budget=sf.Budget(bytes=65536, items=100))
