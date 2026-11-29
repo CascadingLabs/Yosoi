@@ -416,6 +416,7 @@ def run_sdk_parity(
     if browser_behavior is not None:
         execution["browserBehavior"] = {
             "kind": browser_behavior["kind"],
+            "evidenceScope": browser_behavior["evidenceScope"],
             "path": str(browser_evidence_path.resolve()),
             "sha256": _sha256_file(browser_evidence_path),
             "sourceRevision": browser_behavior["sourceRevision"],

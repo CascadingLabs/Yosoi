@@ -6,6 +6,7 @@
   "required": [
     "schemaVersion",
     "kind",
+    "evidenceScope",
     "generatedAt",
     "sourceRevision",
     "mode",
@@ -23,6 +24,10 @@
   "properties": {
     "schemaVersion": {"const": 1},
     "kind": {"const": "yosoi-python-browser-behavior-evidence"},
+    "evidenceScope": {
+      "const": "ci-regression",
+      "description": "Installed SDK regression evidence. Chromium/CDP certification requires its own exact browser, controller, and protocol identities and promotion gates."
+    },
     "generatedAt": {"type": "string", "format": "date-time"},
     "sourceRevision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "mode": {"enum": ["headless", "headful"]},
