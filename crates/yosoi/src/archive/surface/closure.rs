@@ -325,23 +325,17 @@ fn rehydrate_receipts(
     file_references: &BTreeMap<String, String>,
     document_references: &BTreeMap<String, String>,
 ) -> Result<(), ArchiveError> {
-    let mut wire = serde_json::to_value(&value.record).map_err(invalid)?;
-    let operations = wire
-        .get_mut("operations")
-        .and_then(Value::as_array_mut)
-        .ok_or_else(|| invalid("missing record operations"))?;
-    for operation in operations {
-        let kind = operation
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+    for (kind, result) in value.record.operation_results_mut() {
         if kind == "surface.command"
-            && operation
-                .pointer("/result/command/op")
+            && result
+                .as_ref()
+                .and_then(|result| result.pointer("/command/op"))
                 .and_then(Value::as_str)
                 == Some("screenshot")
         {
-            let reference = operation.pointer_mut("/result/outcome/archive_ref/document");
+            let reference = result
+                .as_mut()
+                .and_then(|result| result.pointer_mut("/outcome/archive_ref/document"));
             if let Some(reference) = reference {
                 let key = reference
                     .as_str()
@@ -362,7 +356,10 @@ fn rehydrate_receipts(
         ) {
             continue;
         }
-        let Some(reference) = operation.pointer_mut("/result/document") else {
+        let Some(reference) = result
+            .as_mut()
+            .and_then(|result| result.get_mut("document"))
+        else {
             if value.complete {
                 return Err(invalid("missing retained document reference"));
             }
@@ -380,7 +377,6 @@ fn rehydrate_receipts(
             return Err(invalid("portable outcome is missing a retained dependency"));
         }
     }
-    value.record = serde_json::from_value(wire).map_err(invalid)?;
     Ok(())
 }
 

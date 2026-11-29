@@ -11,6 +11,7 @@ use crate::flow;
 use crate::internal::engine as internal_engine;
 use crate::locators;
 use crate::session;
+use serde_json::Value;
 use std::error as std_error;
 use std::io as std_io;
 use std::{fmt, io::Write};
@@ -223,6 +224,14 @@ impl AutomationRecord {
     /// Returns operation receipts in their recorded order.
     pub fn operations(&self) -> &[OperationReceipt] {
         &self.operations
+    }
+
+    pub(crate) fn operation_results_mut(
+        &mut self,
+    ) -> impl Iterator<Item = (&str, &mut Option<Value>)> {
+        self.operations
+            .iter_mut()
+            .map(|operation| (operation.kind.as_str(), &mut operation.result))
     }
 
     /// Returns the recorded flow definition and ordered step outcomes, if present.

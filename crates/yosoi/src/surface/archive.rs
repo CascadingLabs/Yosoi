@@ -162,8 +162,8 @@ impl Recording {
         Ok(())
     }
     pub(super) async fn checkpoint(&mut self) -> Result<Handle> {
-        let outcome = self.archive.write(&self.outcome).await?;
-        self.outcome = self.archive.read(&outcome).await?;
+        let (outcome, retained) = self.archive.write_surface_checkpoint(&self.outcome).await?;
+        self.outcome = retained;
         let handle = Handle {
             schema: "yosoi.surface.record-handle.v1".into(),
             archive: self.archive.root().to_owned(),
@@ -409,6 +409,11 @@ mod tests {
         let command = json!({"op":"click","reference":{"capture":"old","node":0}});
         recording.dispatch(command.clone()).await?;
         assert!(recording.dispatch(command.clone()).await.is_err());
+        let checkpoint = load(&root.path().join("record.json")).await?;
+        assert_eq!(
+            checkpoint.record.operations(),
+            recording.outcome().record.operations()
+        );
         assert!(
             recording
                 .outcome()
