@@ -6649,7 +6649,7 @@
       "signatureSha256": "4a49909d6b635e6ea35bfa15daed55adeb728db4f1ad81145607eac1b665e816",
       "pythonTarget": "yosoi.surface.DocumentPolicies.ax",
       "rationale": "Rust field ax maps to Python field ax.",
-      "pythonTargetSha256": "99127fb6ca7c62dd8200e95307b96228b6b8d690f36814f9cc4ad74db44c8d2c"
+      "pythonTargetSha256": "cab1037af674df9a260dc1b8027d663945cbeaa139d0d304371a98b15be52d1c"
     },
     {
       "rustPath": "yosoi::surface::DocumentPolicies::clone",
@@ -6678,7 +6678,7 @@
       "signatureSha256": "bf8187b9078a3a4fb804315200aa5e5b3b00c7e9911eaac955a5ef636ead5bf8",
       "pythonTarget": "yosoi.surface.DocumentPolicies.dom",
       "rationale": "Rust field dom maps to Python field dom.",
-      "pythonTargetSha256": "a2d363b261365e5923a9274280eeeeb42d902842c8c9328c94842f329d97503b"
+      "pythonTargetSha256": "1fb2666f47093f646971db85e118c95b863385944beb323ef21f01db6a17db62"
     },
     {
       "rustPath": "yosoi::surface::DocumentPolicies::fmt",
@@ -6693,7 +6693,7 @@
       "signatureSha256": "95d2384a551b936604a6c78b90a3c20ec0cb98f8aa1b8247101db34a05b92664",
       "pythonTarget": "yosoi.surface.DocumentPolicies.html",
       "rationale": "Rust field html maps to Python field html.",
-      "pythonTargetSha256": "83d0d3d4783f5ab223b385eb048d099710c13de7aaf64355c22ecb558d9a88b7"
+      "pythonTargetSha256": "7c483a15190471acf26905e72d50c9484bb6a234104e12fda22dca3aabb2a25f"
     },
     {
       "rustPath": "yosoi::surface::DocumentPolicies::json",
@@ -6701,7 +6701,7 @@
       "signatureSha256": "8dfd11870429036f02464b30abb03b1d7359e0ef1a90acbf20e5774b5266c62e",
       "pythonTarget": "yosoi.surface.DocumentPolicies.json_document",
       "rationale": "Rust field json maps to Python field json_document with serialization alias json.",
-      "pythonTargetSha256": "79c44c8cbc6febd0d08b79bcaf90d0d452ff84ea1d2bb0148059bc04d354bfa3"
+      "pythonTargetSha256": "66953105408fd44c231da556719f6eb40ef8d614645d7178402ac123dbb374ff"
     },
     {
       "rustPath": "yosoi::surface::DocumentPolicies::network",
@@ -6709,7 +6709,7 @@
       "signatureSha256": "bf2d648d8b35eee494328017f745ce7c98f7d356a7d3cf90bd5eac5bc159ff0b",
       "pythonTarget": "yosoi.surface.DocumentPolicies.network",
       "rationale": "Rust field network maps to Python field network.",
-      "pythonTargetSha256": "9bbacb411f0d64199d7ef0ac531a5ddbdfda40edb2a8a4876581e1182f9ab8ec"
+      "pythonTargetSha256": "9124a5c93589c219b5a743d94e20d9959dcd68e5ad325e14ee05b5b04cb9ac89"
     },
     {
       "rustPath": "yosoi::surface::DocumentPolicies::serialize",
@@ -6724,7 +6724,7 @@
       "signatureSha256": "f9db571cf031ce7de64a196d0344b8bd015f40889772b779c45197febe14f07f",
       "pythonTarget": "yosoi.surface.DocumentPolicies.text",
       "rationale": "Rust field text maps to Python field text.",
-      "pythonTargetSha256": "5a553f13dec76e5dbe07f3b0df5357d4ce3569e4c4a4bdd0c69752c1f5c150d2"
+      "pythonTargetSha256": "8bbc5d1f4819f4157d6155ed41ff198112919af4ccaa0d540ebcfbda65736840"
     },
     {
       "rustPath": "yosoi::surface::DocumentPolicies::xml",
@@ -6732,7 +6732,7 @@
       "signatureSha256": "a18707cbefadf9578bbcd61c48368e69d68247e963fb2d369ae6c09f091c1f59",
       "pythonTarget": "yosoi.surface.DocumentPolicies.xml",
       "rationale": "Rust field xml maps to Python field xml.",
-      "pythonTargetSha256": "f29dee8d16dbd6786896368b56d5e88ccda2d4877ffa7b115985407d3e81f4bf"
+      "pythonTargetSha256": "b0640e1a2c277759d4e9157ff5f6a69ac7bb4f266a4b0aaad7a3ce7ed6c4f9db"
     },
     {
       "rustPath": "yosoi::surface::DocumentPolicies",
@@ -6740,7 +6740,7 @@
       "signatureSha256": "1d259554b12e1be945fe36659a04109b56861798c9ac0700d332c56bdc8a2f20",
       "pythonTarget": "yosoi.surface.DocumentPolicies",
       "rationale": "The live Python surface exposes the corresponding public target yosoi.surface.DocumentPolicies.",
-      "pythonTargetSha256": "47db3a982d13e322fd4a465bf692f78d98f423bf2169f7aaaa37dce02c8d794e"
+      "pythonTargetSha256": "7cd73317bd141576735f75b6d232dbac269defe39361819a38a460d0c7181d54"
     },
     {
       "rustPath": "yosoi::surface::DocumentPolicy::clone",
@@ -6748,6 +6748,21 @@
       "signatureSha256": "832047c14c5ef3f45d7975b43dc4f1934008d8b9840a3f1e25e9ce861f7ba2cf",
       "trait": "Clone",
       "mechanic": true
+    },
+    {
+      "rustPath": "yosoi::surface::DocumentPolicy::context_tokens",
+      "kind": "struct_field",
+      "signatureSha256": "930925a329c53b3a6e27f18cd19dd8d40f23d873c9167932fd0c48fefb70eaf6",
+      "pythonTarget": "yosoi.DocumentPolicy.context_tokens",
+      "defaults": [
+        {
+          "id": "optional-default:context_tokens",
+          "rust": "optional value; no constructor default",
+          "python": "None default"
+        }
+      ],
+      "rationale": "Rust and Python expose the same optional context ceiling in conservative UTF-8 byte-based token units. An absent or None setting adds no ceiling.",
+      "pythonTargetSha256": "fb8c90bd36918a1d07ff5b52ab3f709129f7352a21e5b9dd4a550875c27f090f"
     },
     {
       "rustPath": "yosoi::surface::DocumentPolicy::default",
@@ -6831,7 +6846,7 @@
       "signatureSha256": "be9f7472e9662bb5973256e096c0d5771c0ce1e302e13eda4f95fd29a5bdc916",
       "pythonTarget": "yosoi.surface.DocumentPolicy",
       "rationale": "The live Python surface exposes the corresponding public target yosoi.surface.DocumentPolicy.",
-      "pythonTargetSha256": "a283922e366b97cdffaf14c98b19a2f38c0d635e9edd44a114705498d15b4f93"
+      "pythonTargetSha256": "178139187de7b429129c4cae2f879e1e9459d5366e4119491f7604d0660721c4"
     },
     {
       "rustPath": "yosoi::surface::Entry::clone",

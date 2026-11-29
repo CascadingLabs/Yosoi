@@ -58,7 +58,7 @@ fn start(directory: &TempDir, case: &Case) -> Result<CliReader, Box<dyn Error + 
         .arg(&case.name)
         .arg("--source")
         .arg(format!("fixture:{}", case.name))
-        .args(["--response-bytes", "1024"]);
+        .args(["--response-bytes", "4096", "--context-tokens", "1024"]);
     if case.format != "accessibility-tree" {
         command.args(["--max-nodes", "200000"]);
     }

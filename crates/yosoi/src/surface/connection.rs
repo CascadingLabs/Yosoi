@@ -22,6 +22,13 @@ pub(super) struct Trace {
     pub(super) dropped_events: usize,
     pub(super) output: PathBuf,
 }
+#[derive(Serialize)]
+struct TraceSnapshot<'a> {
+    dropped_events: usize,
+    events: &'a VecDeque<Value>,
+    sdk: &'static str,
+}
+
 impl Trace {
     pub(super) fn new(output: &Path) -> Self {
         Self {
@@ -332,9 +339,11 @@ impl<D: AgentSurface> Connection<D> {
         let trace = driver.trace();
         fs::write(
             self.output.join("trace.json"),
-            serde_json::to_vec_pretty(
-                &json!({"sdk":"ys::surface","events":trace.events,"dropped_events":trace.dropped_events}),
-            )?,
+            serde_json::to_vec_pretty(&TraceSnapshot {
+                dropped_events: trace.dropped_events,
+                events: &trace.events,
+                sdk: "ys::surface",
+            })?,
         )?;
         let value = result?;
         if serde_json::to_vec(&value)?.len() > request.budget.saturating_sub(128) {

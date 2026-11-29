@@ -1194,7 +1194,7 @@ impl BrowserSurface {
         work: Work,
         policy: SurfacePolicy,
     ) -> StdResult<Self, ExecutionError> {
-        Self::consume_work_inner(work, policy)
+        Box::pin(Self::consume_work_inner(work, policy))
             .await
             .map_err(super::archive::error)
     }
