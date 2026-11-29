@@ -1,4 +1,7 @@
 //! Surface recording uses existing immutable Documents and AutomationRecords.
+#[path = "archive_journal.rs"]
+mod journal;
+use self::journal::Journal;
 use super::connection::Result;
 use super::{ExecutionError, SurfacePolicy};
 use crate::{
@@ -15,6 +18,7 @@ use std::result::Result as StdResult;
 use std::{
     fs,
     io::{self, Read, Write},
+    ops::Not,
     path::{Path, PathBuf},
 };
 
@@ -26,6 +30,8 @@ pub(super) struct Handle {
     pub(super) record: AutomationRecordRef,
     #[serde(default)]
     pub(super) outcome: Option<OutcomeRef>,
+    #[serde(default, skip_serializing_if = "Not::not")]
+    journaled: bool,
 }
 #[derive(Clone, Debug)]
 pub(super) struct Recording {
@@ -35,6 +41,8 @@ pub(super) struct Recording {
     pub(super) handle: Option<Handle>,
     pub(super) sequence: u64,
     pub(super) pending: Option<Value>,
+    pub(super) journaled: bool,
+    pub(super) journal: Option<Journal>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -162,31 +170,42 @@ impl Recording {
         Ok(())
     }
     pub(super) async fn checkpoint(&mut self) -> Result<Handle> {
-        let outcome = self.archive.write(&self.outcome).await?;
-        self.outcome = self.archive.read(&outcome).await?;
+        if !self.outcome.sealed
+            && let Some(journal) = &mut self.journal
+        {
+            journal.append(&self.outcome)?;
+            return self
+                .handle
+                .clone()
+                .ok_or_else(|| io::Error::other("Surface journal base handle missing").into());
+        }
+        let (outcome, retained) = self.archive.write_surface_checkpoint(&self.outcome).await?;
+        self.outcome = retained;
         let handle = Handle {
             schema: "yosoi.surface.record-handle.v1".into(),
             archive: self.archive.root().to_owned(),
             record: self.outcome.record.write_to(&self.archive).await?,
             outcome: Some(outcome),
+            journaled: self.journaled && !self.outcome.sealed,
         };
+        if handle.journaled {
+            self.journal = Some(Journal::create(&self.output, &self.outcome)?);
+        }
         let mut temporary = tempfile::NamedTempFile::new_in(&self.output)?;
         temporary.write_all(&serde_json::to_vec_pretty(&handle)?)?;
         temporary.as_file().sync_all()?;
         temporary.persist(self.output.join("record.json"))?;
+        if self.journaled {
+            fs::File::open(&self.output)?.sync_all()?;
+        }
         self.handle = Some(handle.clone());
         Ok(handle)
     }
 
     pub(super) async fn finalize(&mut self) -> Result<()> {
         self.outcome.sealed = true;
-        let handle = self.checkpoint().await?;
-        let reference = handle
-            .outcome
-            .as_ref()
-            .ok_or_else(|| io::Error::other("outcome handle missing"))?;
-        self.archive
-            .export_file(reference, self.output.join("surface.yosoi"))
+        self.checkpoint().await?;
+        Archive::export_validated_outcome(&self.outcome, &self.output.join("surface.yosoi"))
             .await?;
         Ok(())
     }
@@ -237,11 +256,24 @@ pub(super) async fn load(path: &Path) -> Result<Loaded> {
         return Err(io::Error::other("recorded Archive directory is unavailable").into());
     }
     let archive = Archive::open(&handle.archive).await?;
-    let record = AutomationRecord::read_from(&archive, &handle.record).await?;
-    let outcome = if let Some(reference) = handle.outcome {
-        Some(archive.read(&reference).await?)
+    let (record, outcome) = if handle.journaled {
+        let reference = handle
+            .outcome
+            .ok_or_else(|| io::Error::other("Surface journal base missing"))?;
+        let mut outcome = archive.read(&reference).await?;
+        let output = path
+            .parent()
+            .ok_or_else(|| io::Error::other("Surface journal directory missing"))?;
+        journal::recover(&archive, output, &mut outcome).await?;
+        (outcome.record.clone(), Some(outcome))
     } else {
-        None
+        let record = AutomationRecord::read_from(&archive, &handle.record).await?;
+        let outcome = if let Some(reference) = handle.outcome {
+            Some(archive.read(&reference).await?)
+        } else {
+            None
+        };
+        (record, outcome)
     };
     Ok(Loaded {
         archive,
@@ -392,7 +424,12 @@ impl Outcome {
 mod tests {
     use super::{OperationStatus, Recording, Result, load};
     use serde_json::json;
-    use std::io;
+    use std::{
+        env, fs,
+        io::{self, BufRead, BufReader, Read, Write},
+        path::PathBuf,
+        process::{Command, Stdio},
+    };
     #[tokio::test]
     #[expect(
         clippy::panic_in_result_fn,
@@ -404,11 +441,17 @@ mod tests {
             &root.path().join("archive"),
             root.path(),
             "https://example.invalid/",
+            false,
         )
         .await?;
         let command = json!({"op":"click","reference":{"capture":"old","node":0}});
         recording.dispatch(command.clone()).await?;
         assert!(recording.dispatch(command.clone()).await.is_err());
+        let checkpoint = load(&root.path().join("record.json")).await?;
+        assert_eq!(
+            checkpoint.record.operations(),
+            recording.outcome().record.operations()
+        );
         assert!(
             recording
                 .outcome()
@@ -442,6 +485,177 @@ mod tests {
                 .and_then(|value| value.get("command")),
             Some(&command)
         );
+        Ok(())
+    }
+    #[tokio::test]
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "Verify journal recovery and durability at the interruption boundary."
+    )]
+    async fn journal_reopens_long_prefix_preserves_pending_dispatch_and_rejects_corruption()
+    -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let output = root.path();
+        let handle = output.join("record.json");
+        let journal = output.join("surface-journal.log");
+        let mut recording = Recording::open(
+            &output.join("archive"),
+            output,
+            "https://example.invalid/",
+            true,
+        )
+        .await?;
+        recording.checkpoint().await?;
+        for index in 0..512 {
+            recording
+                .command(
+                    json!({"op":"read","id":index}),
+                    &Ok(json!({"id":index,"content":"wide evidence ".repeat(512)})),
+                )
+                .await?;
+        }
+        let command = json!({"op":"click","reference":{"capture":"current","node":0}});
+        recording.dispatch(command.clone()).await?;
+        let clean = fs::read(&journal)?;
+        let expected = recording.outcome();
+        let recovered = load(&handle).await?;
+        assert_eq!(recovered.record.operations(), expected.record.operations());
+        assert!(
+            !recovered
+                .outcome
+                .ok_or_else(|| io::Error::other("outcome missing"))?
+                .sealed
+        );
+
+        let copy = tempfile::tempdir()?;
+        let copy_handle = copy.path().join("record.json");
+        let copy_journal = copy.path().join("surface-journal.log");
+        fs::copy(&handle, &copy_handle)?;
+        fs::write(&copy_journal, &clean)?;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&copy_journal)?
+            .write_all(b"incomplete frame")?;
+        assert_eq!(
+            load(&copy_handle).await?.record.operations(),
+            expected.record.operations()
+        );
+
+        let mut corrupt = clean;
+        let first = corrupt
+            .first_mut()
+            .ok_or_else(|| io::Error::other("journal missing frames"))?;
+        *first = if *first == b'0' { b'1' } else { b'0' };
+        fs::write(copy_journal, corrupt)?;
+        let Err(error) = load(&copy_handle).await else {
+            return Err(io::Error::other("corrupt journal was accepted").into());
+        };
+        assert!(error.to_string().contains("digest mismatch"));
+
+        recording.close(&Ok(())).await?;
+        let portable = load(&output.join("surface.yosoi")).await?;
+        assert!(portable.record.operations().iter().any(|receipt| {
+            receipt.kind == "surface.command"
+                && receipt.status == OperationStatus::Unknown
+                && receipt
+                    .result
+                    .as_ref()
+                    .and_then(|result| result.get("command"))
+                    == Some(&command)
+        }));
+        assert!(
+            portable
+                .outcome
+                .ok_or_else(|| io::Error::other("portable outcome missing"))?
+                .sealed
+        );
+        Ok(())
+    }
+    #[tokio::test]
+    #[ignore = "subprocess fixture for the interrupted journal recovery test"]
+    async fn journal_interrupted_worker() -> Result<()> {
+        let output = PathBuf::from(
+            env::var_os("YOSOI_JOURNAL_TEST_ROOT")
+                .ok_or_else(|| io::Error::other("journal test root missing"))?,
+        );
+        let mut recording = Recording::open(
+            &output.join("archive"),
+            &output,
+            "https://example.invalid/",
+            true,
+        )
+        .await?;
+        recording.checkpoint().await?;
+        for index in 0..128 {
+            recording
+                .command(json!({"op":"read","id":index}), &Ok(json!({"id":index})))
+                .await?;
+        }
+        recording
+            .dispatch(json!({"op":"click","id":"interrupted-intent"}))
+            .await?;
+        writeln!(io::stdout(), "checkpoint synced")?;
+        io::stdout().flush()?;
+        io::stdin().read_to_end(&mut Vec::new())?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "Verify persisted read evidence and uncertain intent after a killed writer."
+    )]
+    async fn journal_survives_terminated_writer_before_effect_receipt() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut child = Command::new(env::current_exe()?)
+            .args([
+                "--exact",
+                "surface::archive::tests::journal_interrupted_worker",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("YOSOI_JOURNAL_TEST_ROOT", root.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| io::Error::other("worker stdout missing"))?;
+        let ready = BufReader::new(stdout)
+            .lines()
+            .find_map(|line| line.ok().filter(|line| line == "checkpoint synced"));
+        if ready.is_none() {
+            child.wait()?;
+            return Err(io::Error::other("worker exited before journal sync").into());
+        }
+        child.kill()?;
+        assert!(!child.wait()?.success());
+        let recovered = load(&root.path().join("record.json")).await?;
+        assert_eq!(
+            recovered
+                .record
+                .operations()
+                .iter()
+                .filter(|op| op.kind == "surface.command")
+                .count(),
+            128
+        );
+        assert_eq!(
+            recovered
+                .record
+                .operations()
+                .last()
+                .map(|op| (&*op.kind, op.status)),
+            Some(("surface.dispatch", OperationStatus::Unknown))
+        );
+        assert!(
+            !recovered
+                .outcome
+                .ok_or_else(|| io::Error::other("outcome missing"))?
+                .sealed
+        );
+        assert!(!root.path().join("surface.yosoi").exists());
         Ok(())
     }
 }

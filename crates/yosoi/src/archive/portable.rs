@@ -30,11 +30,18 @@ impl Archive {
         path: impl AsRef<Path>,
     ) -> Result<(), ArchiveError> {
         let value = self.read(reference).await?;
-        let bytes = serde_json::to_vec(&value).map_err(invalid)?;
+        Self::export_validated_outcome(&value, path.as_ref()).await
+    }
+
+    pub(crate) async fn export_validated_outcome(
+        value: &Outcome,
+        path: &Path,
+    ) -> Result<(), ArchiveError> {
+        let bytes = serde_json::to_vec(value).map_err(invalid)?;
         if u64::try_from(bytes.len()).map_err(invalid)? > MAXIMUM {
             return Err(invalid("portable payload exceeds 256 MiB"));
         }
-        let path = path.as_ref().to_owned();
+        let path = path.to_owned();
         spawn_blocking(move || {
             let parent = path
                 .parent()

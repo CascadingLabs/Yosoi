@@ -21,24 +21,52 @@ impl ArchiveValue for Outcome {
         archive: &'a Archive,
         value: &'a Self,
     ) -> Result<OutcomeRef, ArchiveError> {
-        value
-            .validate()
-            .map_err(|error| ArchiveError::InvalidSurfaceOutcome(error.to_string()))?;
-        let mut retained = value.clone();
-        rehydrate(archive, &mut retained).await?;
-        let bytes = serde_json::to_vec(&retained)
-            .map_err(|error| ArchiveError::InvalidSurfaceOutcome(error.to_string()))?;
-        if bytes.len() > MAX_OUTCOME_BYTES {
-            return Err(ArchiveError::InvalidSurfaceOutcome(
-                "encoded outcome exceeds 256 MiB".into(),
-            ));
-        }
-        let document = Document::json(format!("surface-outcome-{}", value.record.id()), bytes)
-            .map_err(ArchiveError::InvalidDocument)?;
-        Ok(OutcomeRef {
-            document: archive.write_document(&document).await?,
-            version: 1,
-        })
+        let (reference, _) = persist_outcome(archive, value).await?;
+        Ok(reference)
+    }
+}
+
+async fn persist_outcome(
+    archive: &Archive,
+    value: &Outcome,
+) -> Result<(OutcomeRef, Outcome), ArchiveError> {
+    value
+        .validate()
+        .map_err(|error| ArchiveError::InvalidSurfaceOutcome(error.to_string()))?;
+    let mut retained = value.clone();
+    rehydrate(archive, &mut retained).await?;
+    let bytes = serde_json::to_vec(&retained)
+        .map_err(|error| ArchiveError::InvalidSurfaceOutcome(error.to_string()))?;
+    if bytes.len() > MAX_OUTCOME_BYTES {
+        return Err(ArchiveError::InvalidSurfaceOutcome(
+            "encoded outcome exceeds 256 MiB".into(),
+        ));
+    }
+    let document = Document::json(format!("surface-outcome-{}", value.record.id()), bytes)
+        .map_err(ArchiveError::InvalidDocument)?;
+    let reference = OutcomeRef {
+        document: archive.write_document(&document).await?,
+        version: 1,
+    };
+    Ok((reference, retained))
+}
+
+#[cfg(any(feature = "browser", feature = "surface-video"))]
+impl Archive {
+    pub(crate) async fn write_surface_checkpoint(
+        &self,
+        value: &Outcome,
+    ) -> Result<(OutcomeRef, Outcome), ArchiveError> {
+        let (reference, mut retained) = persist_outcome(self, value).await?;
+        hydrate(self, &mut retained).await?;
+        Ok((reference, retained))
+    }
+
+    pub(crate) async fn hydrate_surface_checkpoint(
+        &self,
+        outcome: &mut Outcome,
+    ) -> Result<(), ArchiveError> {
+        hydrate(self, outcome).await
     }
 }
 
@@ -133,6 +161,15 @@ mod tests {
         })?;
 
         let outcome_ref = archive.write(&outcome).await?;
+        #[cfg(any(feature = "browser", feature = "surface-video"))]
+        {
+            let (checkpoint, retained) = archive.write_surface_checkpoint(&outcome).await?;
+            let reopened = archive.read(&checkpoint).await?;
+            assert_eq!(
+                serde_json::to_value(retained)?,
+                serde_json::to_value(reopened)?
+            );
+        }
         let portable = portable_root.path().join("video.yosoi");
         archive.export_file(&outcome_ref, &portable).await?;
         drop(archive);

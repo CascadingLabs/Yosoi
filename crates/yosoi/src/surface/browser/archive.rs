@@ -31,7 +31,7 @@ impl Recording {
         Ok(())
     }
 
-    pub async fn open(root: &Path, output: &Path, url: &str) -> Result<Self> {
+    pub async fn open(root: &Path, output: &Path, url: &str, journaled: bool) -> Result<Self> {
         let archive = Archive::open(root).await?;
         let mut recording = Self {
             archive,
@@ -43,6 +43,8 @@ impl Recording {
             handle: None,
             sequence: 0,
             pending: None,
+            journaled,
+            journal: None,
         };
         recording.push("surface.run",OperationStatus::Observed,json!({"schema":"yosoi.surface.run.v1","url":url,"recording_policy":{"mode":"archive","captures":"rendered_dom_and_html","checkpoint":"each_command"}}),None,None)?;
         Ok(recording)
@@ -77,11 +79,11 @@ impl Recording {
             };
             self.outcome.retain(source)?;
         }
-        self.outcome.retain(ArchivedSource::new(
-            reference.to_string(),
-            document,
-            Some(surface),
-        ))?;
+        let mut source = ArchivedSource::new(reference.to_string(), document, Some(surface));
+        if self.journaled {
+            source.document_archive = Some(reference.clone());
+        }
+        self.outcome.retain(source)?;
         let observation = Observation {
             browser: None,
             id: format!("{}:capture:{epoch}", self.outcome.record.id()),

@@ -1221,7 +1221,7 @@ impl BrowserSurface {
             .clone()
             .unwrap_or_else(|| temporary.path().join("archive"));
         let mut recording = if policy.archive == ArchivePolicy::Enabled {
-            let mut recording = Recording::open(&root, &output, url).await?;
+            let mut recording = Recording::open(&root, &output, url, true).await?;
             recording.set_limits(policy.archive_limits);
             Some(recording)
         } else {
@@ -1344,7 +1344,7 @@ impl BrowserSurface {
             .clone()
             .unwrap_or_else(|| temporary.path().join("archive"));
         let mut recording = if policy.archive == ArchivePolicy::Enabled {
-            let mut recording = Recording::open(&root, &output, url).await?;
+            let mut recording = Recording::open(&root, &output, url, true).await?;
             recording.set_limits(policy.archive_limits);
             Some(recording)
         } else {

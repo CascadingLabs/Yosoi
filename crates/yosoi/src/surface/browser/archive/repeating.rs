@@ -276,7 +276,7 @@ pub(super) async fn run(
             .archive_root
             .clone()
             .unwrap_or_else(|| output.join("archive"));
-        let mut recording = Recording::open(&root, &directory, &url).await?;
+        let mut recording = Recording::open(&root, &directory, &url, true).await?;
         recording.set_limits(policy.archive_limits);
         policy.documents.validate()?;
         let opened = Browser::open_with_policy(headless, policy.documents.clone()).await;
