@@ -27,6 +27,8 @@ impl Recording {
             handle: None,
             sequence: 0,
             pending: None,
+            journaled: false,
+            journal: None,
         };
         recording.push("surface.video.run",OperationStatus::Observed,json!({"schema":"yosoi.surface.video-run.v1","descriptor":descriptor,"recording_policy":{"mode":"archive","source_and_pixels":true}}),None,None)?;
         Ok(recording)

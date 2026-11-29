@@ -61,6 +61,13 @@ impl Archive {
         hydrate(self, &mut retained).await?;
         Ok((reference, retained))
     }
+
+    pub(crate) async fn hydrate_surface_checkpoint(
+        &self,
+        outcome: &mut Outcome,
+    ) -> Result<(), ArchiveError> {
+        hydrate(self, outcome).await
+    }
 }
 
 impl sealed::Reference for OutcomeRef {}

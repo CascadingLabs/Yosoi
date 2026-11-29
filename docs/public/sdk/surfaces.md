@@ -38,6 +38,10 @@ to false. A live browser binding may add actions to its own descriptor after it
 owns the browser Work. An archived or source-file WebSurface never becomes a
 browser action target.
 
+Archived browser connections persist new evidence and receipts in a journal.
+Use a fresh output directory. The live handle needs its journal sidecar and a
+journal-aware reader. Normal close exports the standard portable outcome.
+
 ## Images and pixel artifacts
 
 `ImageDocument` owns the exact encoded PNG/JPEG bytes and source metadata.

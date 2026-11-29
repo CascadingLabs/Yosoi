@@ -161,6 +161,11 @@ yosoi surface replay --record ./video-run/surface.yosoi --repeat 3 --output ./sa
 yosoi surface export --record ./surface-run/record.json --file ./portable-copy.yosoi
 ```
 
+Browser archiving with `web` and `native-web` syncs new evidence in a
+journal. Use a fresh output directory. Keep `surface-journal.log` alongside
+`record.json` for live reads and recovery after an interruption. Normal close
+replaces the live handle and exports the standard `surface.yosoi` file.
+
 Replay reads saved evidence without opening a browser. Saved video frames replay without a decoder. Repeat performs new effects in a fresh browser session on each iteration, resolving targets against new evidence. It requires a sealed confirmed recipe with explicit targets and postconditions; it does not reuse old references as action permits. Existing `record.json` handles remain readable while their original directory exists. `export` can package those older runs into a portable file. Export destinations must not exist.
 
 Incomplete portable outcomes remain inspectable through the SDK, but CLI replay rejects them rather than claiming a complete reconstruction. Portable files preserve rejected and unknown operation receipts. See [Archiving a surface](../concepts/archiving-a-surface.md) for Rust and Python save/reload examples and retention limits.
