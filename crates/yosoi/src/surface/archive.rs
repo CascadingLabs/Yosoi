@@ -18,6 +18,7 @@ use std::result::Result as StdResult;
 use std::{
     fs,
     io::{self, Read, Write},
+    ops::Not,
     path::{Path, PathBuf},
 };
 
@@ -29,11 +30,8 @@ pub(super) struct Handle {
     pub(super) record: AutomationRecordRef,
     #[serde(default)]
     pub(super) outcome: Option<OutcomeRef>,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "Not::not")]
     journaled: bool,
-}
-fn is_false(value: &bool) -> bool {
-    !*value
 }
 #[derive(Clone, Debug)]
 pub(super) struct Recording {
