@@ -32,8 +32,11 @@ use yosoi::surface::{
 use yosoi::{
     Archive,
     automation_record::OperationStatus,
-    policy::{Acquisition, BrowserMode, Page, Policy},
-    session::{self, SessionPolicy},
+    policy::{
+        Acquisition, BrowserMode, Page, Policy,
+        observe::{RecordingMode, RecordingRule},
+    },
+    session::{self, RecordingOptions, RecordingScope, SessionPolicy},
 };
 type Result<T> = StdResult<T, Box<dyn Error + Send + Sync>>;
 #[derive(Debug, Args)]
@@ -106,6 +109,12 @@ enum SurfaceCommand {
         /// Enable archive policy, checkpoint each command, and export output/surface.yosoi on close.
         #[arg(long)]
         archive: Option<PathBuf>,
+        /// Record up to 60 seconds of the private browser display to output/recording.
+        ///
+        /// Starts before the first navigation. Saves WebM segments and recording.json
+        /// at shutdown. Requires Linux, Xvfb, FFmpeg, and a fresh recording directory.
+        #[arg(long, conflicts_with = "headless")]
+        record: bool,
         /// Allow opt-in network subscriptions to retain bounded response bodies.
         #[arg(long)]
         network_bodies: bool,
@@ -296,7 +305,9 @@ async fn drive_native(
     archive: Option<PathBuf>,
     retain_network_bodies: bool,
     network_policy_file: Option<PathBuf>,
+    record: bool,
 ) -> Result<()> {
+    let recording_dir = record.then(|| output.join("recording"));
     let mut surface_policy = policy(output, archive);
     if let Some(path) = network_policy_file {
         surface_policy.network_observation = serde_json::from_slice(&fs::read(path)?)?;
@@ -310,16 +321,70 @@ async fn drive_native(
     } else {
         BrowserMode::Headful
     };
-    let acquisition_policy = Policy {
+    let mut acquisition_policy = Policy {
         page: Page::new(vec![Acquisition::Browser(browser_mode)])?,
         ..Policy::default()
     };
+    if let Some(dir) = &recording_dir {
+        acquisition_policy.observe.recordings.push(RecordingRule {
+            mode: RecordingMode::BrowserVisible,
+            ..RecordingRule::default()
+        });
+        if let Some(parent) = dir.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::create_dir(dir)?;
+    }
     let session = session::new()
         .bind(&acquisition_policy)
-        .configure(SessionPolicy::default())
+        .configure(SessionPolicy {
+            mode: browser_mode,
+            ..SessionPolicy::default()
+        })
         .acquire()
         .await?;
-    let result = Box::pin(drive_native_work(&session, &url, surface_policy)).await;
+    let result = Box::pin(async {
+        let recording = if recording_dir.is_some() {
+            Some(
+                session
+                    .start_recording(RecordingScope::BrowserVisible, RecordingOptions::default())
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let driven = Box::pin(drive_native_work(&session, &url, surface_policy)).await;
+        let saved = if let Some((handle, dir)) = recording.zip(recording_dir) {
+            async {
+                let outcome = handle.stop().await?;
+                for segment in &outcome.segments {
+                    let file = dir.join(format!("segment-{}.webm", segment.metadata.sequence));
+                    fs::write(file, segment.document.bytes())?;
+                }
+                fs::write(
+                    dir.join("recording.json"),
+                    serde_json::to_vec_pretty(&outcome.metadata())?,
+                )?;
+                if outcome.segments.is_empty() {
+                    return Err(
+                        io::Error::other("native recording retained no video segments").into(),
+                    );
+                }
+                Ok::<_, Box<dyn Error + Send + Sync>>(())
+            }
+            .await
+        } else {
+            Ok(())
+        };
+        if driven.is_err()
+            && let Err(error) = &saved
+        {
+            eprintln!("yosoi: could not save native recording: {error}");
+        }
+        driven?;
+        saved
+    })
+    .await;
     let closed = session.close().await;
     drop(session);
     result?;
@@ -647,6 +712,7 @@ pub async fn run(args: SurfaceArgs) -> anyhow::Result<ExitCode> {
             archive,
             network_bodies,
             network_policy,
+            record,
         } => {
             Box::pin(drive_native(
                 url,
@@ -655,6 +721,7 @@ pub async fn run(args: SurfaceArgs) -> anyhow::Result<ExitCode> {
                 archive,
                 network_bodies,
                 network_policy,
+                record,
             ))
             .await
         }
