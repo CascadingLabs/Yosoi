@@ -147,7 +147,8 @@ def main() -> None:
         except ys.surface.SurfaceError:
             node_limit_rejected = True
         policy_result = {
-            "configuration": policies.model_dump(mode="json"),
+            # Rust omits the optional context ceiling when it is unset.
+            "configuration": policies.model_dump(mode="json", exclude_none=True),
             "limits": policies.html.limits().model_dump(mode="json"),
             "found": bounded_found.model_dump(mode="json"),
             "node_limit_rejected": node_limit_rejected,
