@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::ops::Range;
 
 use crate::internal::documents::LocateFailure;
 
@@ -14,6 +15,11 @@ pub trait ElementTree {
     fn element(&self, index: usize) -> Option<&Self::Element>;
     fn parent(&self, index: usize) -> Option<usize>;
     fn children(&self, index: usize) -> Option<&[usize]>;
+
+    // Trees indexed in preorder can enumerate strict descendants as one interval.
+    fn descendant_range(&self, _index: usize) -> Option<Range<usize>> {
+        None
+    }
 
     fn is_descendant(
         &self,

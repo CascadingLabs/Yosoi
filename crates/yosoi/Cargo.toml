@@ -69,12 +69,13 @@ browser = [
     "tokio/full",
 ]
 surface-connections = ["browser", "surface-video"]
-cli = ["browser", "surface-video", "dep:anyhow", "dep:anstream", "dep:unicode-width", "dep:clap", "dep:clap_complete", "dep:toml", "tokio/signal"]
+cli = ["dep:crossterm", "browser", "surface-video", "dep:anyhow", "dep:anstream", "dep:unicode-width", "dep:clap", "dep:clap_complete", "dep:toml", "rustix/process", "tokio/signal"]
 scanner = ["browser"]
 encode-gif = ["browser", "image/gif"]
 encode-ffmpeg = ["browser"]
 
 [dependencies]
+crossterm = { version = "0.29", default-features = false, features = ["event-stream", "windows"], optional = true }
 async-tungstenite = { workspace = true, optional = true }
 anstream = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }

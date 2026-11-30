@@ -14,6 +14,9 @@
 //! - Capture abstractions are introduced only alongside behavior that uses
 //!   them.
 
+#[cfg(feature = "browser")]
+use std::fmt;
+
 mod acquisition;
 mod acquisition_finalization;
 mod aggregate;
@@ -111,6 +114,23 @@ pub use browser_runtime::{
     VoidCrawlAdapterProducerError, bidi_adapter_producer, capture_attempt, capture_attempt_managed,
     capture_attempt_on_control, capture_attempt_on_control_started, void_crawl_adapter_producer,
 };
+#[cfg(feature = "browser")]
+#[derive(Clone, Copy)]
+pub struct BrowserCaptureControl<'a> {
+    pub(crate) control: &'a RuntimeBrowserControl,
+    pub(crate) link_selector: Option<&'a str>,
+}
+
+#[cfg(feature = "browser")]
+impl fmt::Debug for BrowserCaptureControl<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BrowserCaptureControl")
+            .field("activates_link", &self.link_selector.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 mod browser_spec;
 mod bundle;
 mod capture;

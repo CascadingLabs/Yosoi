@@ -29,6 +29,7 @@ mod outcome;
 pub mod pixels;
 mod policy;
 mod prepare;
+mod search;
 #[cfg(any(feature = "browser", feature = "surface-video"))]
 pub use connection::SurfaceConnection;
 pub mod browser;

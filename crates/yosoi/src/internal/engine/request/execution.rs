@@ -126,7 +126,7 @@ impl RequestExecutor {
         &self,
         prepared: PreparedPageRequest,
         cancellation: &CancellationToken,
-        control: &internal_web_capture::RuntimeBrowserControl,
+        control: internal_web_capture::BrowserCaptureControl<'_>,
     ) -> Response {
         self.execute_prepared_using(prepared, cancellation, Some(control))
             .await
@@ -136,7 +136,9 @@ impl RequestExecutor {
         &self,
         prepared: PreparedPageRequest,
         cancellation: &CancellationToken,
-        #[cfg(feature = "browser")] control: Option<&internal_web_capture::RuntimeBrowserControl>,
+        #[cfg(feature = "browser")] control: Option<
+            internal_web_capture::BrowserCaptureControl<'_>,
+        >,
     ) -> Response {
         let mut attempts = Vec::with_capacity(prepared.attempts().len());
         let mut respectfulness_events = Vec::new();
@@ -208,7 +210,9 @@ impl RequestExecutor {
         attempt: &PreparedAttempt,
         cancellation: &CancellationToken,
         operation: Option<RespectOperation>,
-        #[cfg(feature = "browser")] control: Option<&internal_web_capture::RuntimeBrowserControl>,
+        #[cfg(feature = "browser")] control: Option<
+            internal_web_capture::BrowserCaptureControl<'_>,
+        >,
     ) -> AttemptOutcome {
         let Some(context) = self.context_for(attempt) else {
             return AttemptOutcome::failed(
@@ -367,7 +371,7 @@ impl BoundPageRequest<'_> {
     #[cfg(feature = "browser")]
     pub async fn send_on_browser_control(
         &self,
-        control: &internal_web_capture::RuntimeBrowserControl,
+        control: internal_web_capture::BrowserCaptureControl<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Response, RequestSendError> {
         let prepared = self.prepare()?;

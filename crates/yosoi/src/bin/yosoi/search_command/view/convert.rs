@@ -172,6 +172,10 @@ impl<'a> ProviderView<'a> {
             },
             status,
             coverage,
+            continuation_failure: match result.outcome() {
+                ProviderOutcome::Results(page) => page.continuation_failure().map(failure_name),
+                _ => None,
+            },
             detail,
             profile: ProviderProfileView {
                 acquisition: profile.acquisition,
@@ -219,6 +223,7 @@ impl<'a> HitView<'a> {
             organic_rank: hit.organic_rank().get(),
             placement_index: hit.placement_index().get(),
             url: hit.url().as_str(),
+            provider_link: hit.is_provider_link(),
             title: hit.title(),
             snippet: hit.snippet(),
             display_url: hit.display_url(),

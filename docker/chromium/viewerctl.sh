@@ -4,8 +4,12 @@ set -euo pipefail
 
 RUNTIME_DIR="${RUNTIME_DIR:-/tmp/yosoi}"
 XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$RUNTIME_DIR/xdg}"
-WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
-export XDG_RUNTIME_DIR WAYLAND_DISPLAY
+export XDG_RUNTIME_DIR
+if [[ ${YOSOI_SEARCH_IN_CONTAINER:-} == 1 ]]; then
+    unset WAYLAND_DISPLAY
+else
+    export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+fi
 VIEWER_DIR="$RUNTIME_DIR/viewer"
 STATE_FILE="$VIEWER_DIR/lease.env"
 TOKEN_FILE="$VIEWER_DIR/tokens"
@@ -91,9 +95,10 @@ try:
             for pid in pids:
                 os.kill(pid, 0)
             remaining = deadline - time.monotonic()
-            if remaining <= 0 or not events.select(remaining):
+            if remaining <= 0:
                 raise TimeoutError('Viewer listeners did not become ready')
-            os.read(fd, 65536)
+            if events.select(remaining):
+                os.read(fd, 65536)
 finally:
     os.close(fd)
 WAIT
@@ -150,6 +155,8 @@ expire() {
 
 open_lease() {
     local browser="" ttl="${VIEWER_TTL:-15m}" ttl_seconds token vnc_port expires_at
+    local viewer_port="${VIEWER_NOVNC_PORT:-6080}" bind_address=127.0.0.1 public_port
+    public_port="$viewer_port"
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --browser) browser="${2:-}"; shift 2 ;;
@@ -168,6 +175,13 @@ open_lease() {
         echo "browser $browser is outside configured range 1..${BROWSER_COUNT}" >&2
         return 64
     }
+    if [[ -n ${YOSOI_VIEWER_PUBLISHED_PORT:-} ]]; then
+        # The dedicated Search container publishes this service on host loopback.
+        public_port="$YOSOI_VIEWER_PUBLISHED_PORT"
+        require_uint YOSOI_VIEWER_PUBLISHED_PORT "$public_port"
+        [[ ${#public_port} -le 5 && "$public_port" -le 65535 ]] || return 64
+        bind_address=0.0.0.0
+    fi
     ttl_seconds=$(duration_seconds "$ttl")
 
     mkdir -p "$VIEWER_DIR" "$LOG_DIR"
@@ -181,15 +195,23 @@ open_lease() {
     umask 077
     printf '%s: 127.0.0.1:%s\n' "$token" "$vnc_port" > "$TOKEN_FILE"
 
-    wayvnc --gpu --max-fps="${VIEWER_MAX_FPS:-30}" --output="HEADLESS-$browser" \
-        -S "$VIEWER_DIR/wayvnc.sock" 127.0.0.1 "$vnc_port" \
-        >> "$LOG_DIR/wayvnc.log" 2>&1 &
-    local wayvnc_pid=$!
+    local vnc_log=wayvnc.log
+    if [[ ${YOSOI_SEARCH_IN_CONTAINER:-} == 1 ]]; then
+        # Xvfb is private to this container. Only the tokenized web viewer
+        # is published on host loopback.
+        vnc_log=x11vnc.log
+        x11vnc -display "${DISPLAY:?}" -auth "${XAUTHORITY:?}" -listen 127.0.0.1 \
+            -rfbport "$vnc_port" -forever -shared -nopw >> "$LOG_DIR/$vnc_log" 2>&1 &
+    else
+        wayvnc --gpu --max-fps="${VIEWER_MAX_FPS:-30}" --output="HEADLESS-$browser" \
+            -S "$VIEWER_DIR/wayvnc.sock" 127.0.0.1 "$vnc_port" >> "$LOG_DIR/$vnc_log" 2>&1 &
+    fi
+    local vnc_pid=$!
 
     # TokenFile selects the short-lived backend target. There is one shared
     # noVNC listener, never one listener per browser.
     websockify --web=/usr/share/novnc --token-plugin TokenFile --token-source "$TOKEN_FILE" \
-        "127.0.0.1:${VIEWER_NOVNC_PORT:-6080}" \
+        "$bind_address:$viewer_port" \
         >> "$LOG_DIR/websockify.log" 2>&1 &
     local websockify_pid=$!
 
@@ -199,21 +221,21 @@ open_lease() {
     # Pin connection settings in the URL so a browser's persisted noVNC
     # preferences cannot switch this loopback, plaintext websockify listener to
     # WSS or a stale host/port.
-    local url="http://127.0.0.1:${VIEWER_NOVNC_PORT:-6080}/vnc.html?autoconnect=true&resize=scale&encrypt=false&host=127.0.0.1&port=${VIEWER_NOVNC_PORT:-6080}&path=websockify%3Ftoken%3D${token}"
-    WAYVNC_PID="$wayvnc_pid"
+    local url="http://127.0.0.1:$public_port/vnc.html?autoconnect=true&resize=scale&encrypt=false&host=127.0.0.1&port=$public_port&path=websockify%3Ftoken%3D${token}"
+    WAYVNC_PID="$vnc_pid"
     WEBSOCKIFY_PID="$websockify_pid"
     {
         printf 'LEASE_TOKEN=%q\n' "$token"
         printf 'LEASE_BROWSER=%q\n' "$browser"
         printf 'LEASE_EXPIRES_AT=%q\n' "$expires_at"
-        printf 'WAYVNC_PID=%q\n' "$wayvnc_pid"
+        printf 'WAYVNC_PID=%q\n' "$vnc_pid"
         printf 'WEBSOCKIFY_PID=%q\n' "$websockify_pid"
         printf 'LEASE_URL=%q\n' "$url"
     } > "$STATE_FILE"
     chmod 0600 "$STATE_FILE" "$TOKEN_FILE"
 
-    if ! wait_for_listeners "$vnc_port" "${VIEWER_NOVNC_PORT:-6080}"; then
-        echo "[viewer] backend failed to start; see $LOG_DIR/{wayvnc,websockify}.log" >&2
+    if ! wait_for_listeners "$vnc_port" "$viewer_port"; then
+        echo "[viewer] backend failed to start; see $LOG_DIR/$vnc_log and $LOG_DIR/websockify.log" >&2
         close_lease "$token"
         return 1
     fi

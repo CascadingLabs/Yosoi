@@ -5,6 +5,7 @@ mod page;
 mod tests;
 mod types;
 
+pub(super) use page::PublishedPage;
 pub use page::SearchPage;
 pub use types::{
     FeatureCoverage, ImageResult, LocalPlace, SearchCoverage, SearchFeature, SearchHit,

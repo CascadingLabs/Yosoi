@@ -1,6 +1,8 @@
 //! Provider-backed Search command execution and output.
 
+mod docker_browser;
 pub mod evidence;
+mod interactive;
 mod report;
 #[cfg(test)]
 #[expect(
@@ -19,7 +21,7 @@ use clap::{ArgAction, Args, Subcommand, ValueEnum};
 use yosoi::policy::search::{Provider, Routing};
 
 use std::{
-    io::{self, Write},
+    io::{self, IsTerminal as _, Write},
     num::NonZeroU32,
     process::ExitCode,
 };
@@ -110,6 +112,15 @@ pub struct SearchArgs {
     /// Override the Search Policy's provider concurrency bound.
     #[arg(long)]
     pub max_in_flight: Option<NonZeroUsize>,
+    /// Browse ranked results with Surface paging in a terminal.
+    #[arg(short = 'i', long, conflicts_with_all = ["diagnostics", "output", "page_stream"])]
+    pub interactive: bool,
+    /// Keep Brave in Docker and show a viewer for manual verification when needed.
+    #[arg(long, requires = "interactive")]
+    pub verify_in_browser: bool,
+    /// Browse the same Surface through JSON Lines commands on standard input.
+    #[arg(long, conflicts_with_all = ["diagnostics", "output"])]
+    pub page_stream: bool,
     /// Output format.
     #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
     pub output: OutputFormat,
@@ -124,9 +135,28 @@ pub enum SearchCommandError {
 }
 
 pub async fn run(args: SearchArgs, profile: Option<&str>) -> Result<ExitCode, SearchCommandError> {
+    if args.interactive && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        return Err(SearchCommandError::Setup(anyhow::anyhow!(
+            "--interactive requires a terminal for input and output"
+        )));
+    }
     let timer = RunTimer::start();
-    let (policy, profile_name) =
-        policy_for_search(&args, profile).map_err(SearchCommandError::Setup)?;
+    if args.verify_in_browser && args.providers.as_slice() != [ProviderChoice::Brave] {
+        return Err(SearchCommandError::Setup(anyhow::anyhow!(
+            "--verify-in-browser requires --providers brave"
+        )));
+    }
+    let (policy, profile_name) = if args.verify_in_browser && docker_browser::in_container() {
+        docker_browser::policy()
+    } else {
+        policy_for_search(&args, profile)
+    }
+    .map_err(SearchCommandError::Setup)?;
+    if args.verify_in_browser && !docker_browser::in_container() {
+        return docker_browser::run(&args, &policy, profile_name.as_deref())
+            .await
+            .map_err(SearchCommandError::Setup);
+    }
     let query = args
         .query
         .context("Search query is required")
@@ -146,9 +176,18 @@ pub async fn run(args: SearchArgs, profile: Option<&str>) -> Result<ExitCode, Se
         None => request,
     };
     let cancellation = CancellationToken::new();
-    let send = request.send_cancellable(&cancellation);
+    let send = async {
+        if args.verify_in_browser {
+            request.send_with_brave_verification(&cancellation).await
+        } else {
+            request.send_filled(&cancellation).await
+        }
+    };
     tokio::pin!(send);
-    let mut spinner = Spinner::new("Searching…", matches!(args.output, OutputFormat::Human));
+    let mut spinner = Spinner::new(
+        "Searching…",
+        !args.page_stream && matches!(args.output, OutputFormat::Human),
+    );
     let mut signal_result = None;
     let response = loop {
         tokio::select! {
@@ -161,17 +200,62 @@ pub async fn run(args: SearchArgs, profile: Option<&str>) -> Result<ExitCode, Se
         }
     };
     drop(spinner);
-    let interrupted = signal_result.is_some();
+    let mut interrupted = signal_result.is_some();
     if let Some(result) = signal_result {
         result
             .context("could not listen for Ctrl-C")
             .map_err(SearchCommandError::Setup)?;
     }
-    let response = response
+    let mut response = response
         .context("Search setup failed")
         .map_err(SearchCommandError::Setup)?;
+    if args.verify_in_browser && !interrupted && interactive::brave_verification_pending(&response)
+    {
+        let verified = interactive::wait_for_brave_verification(&request, &mut response).await;
+        if verified.is_err() {
+            let _ = response.close_continuation().await;
+        }
+        interrupted = verified.map_err(SearchCommandError::Output)?;
+    }
     let envelope = SearchEnvelope::from_response(&response, profile_name.as_deref());
 
+    if (args.interactive || args.page_stream)
+        && !interrupted
+        && let Some(provider) = interactive::selected_result(&response)
+        && let ys::search::ProviderOutcome::Results(page) = provider.outcome()
+    {
+        let browsed = async {
+            if args.reporting.enabled {
+                report::report_stats(&envelope, &timer).context("could not write Search stats")?;
+            }
+            Box::pin(interactive::browse(
+                &request,
+                &response,
+                provider,
+                page,
+                args.page_stream,
+                args.verify_in_browser,
+            ))
+            .await
+        }
+        .await;
+        let closed = response.close_continuation().await;
+        let interrupted = browsed.map_err(SearchCommandError::Output)?;
+        closed
+            .context("could not close Search browser")
+            .map_err(SearchCommandError::Output)?;
+        return Ok(report::exit_code_for_search(&envelope, interrupted));
+    }
+    response
+        .close_continuation()
+        .await
+        .context("could not close Search browser")
+        .map_err(SearchCommandError::Output)?;
+    if args.page_stream {
+        interactive::write_json(&serde_json::json!({"id": null, "ok": false, "search": envelope}))
+            .map_err(SearchCommandError::Output)?;
+        return Ok(report::exit_code_for_search(&envelope, interrupted));
+    }
     let rendered: anyhow::Result<()> = match args.output {
         OutputFormat::Human => {
             report::render_human(&mut io::stdout().lock(), &envelope, Theme::stdout())
@@ -205,7 +289,10 @@ pub async fn run(args: SearchArgs, profile: Option<&str>) -> Result<ExitCode, Se
         .map_err(SearchCommandError::Output)?;
     }
 
-    Ok(report::exit_code_for_search(&envelope, interrupted))
+    let code = report::exit_code_for_search(&envelope, interrupted);
+    drop(envelope);
+    drop(response);
+    Ok(code)
 }
 
 pub fn report_error(error: &SearchCommandError) -> ExitCode {
@@ -262,9 +349,16 @@ fn search_for_cli(base: &Search, args: &SearchArgs) -> Result<Search> {
         anyhow::bail!("select Search providers with --providers or in the selected Policy profile");
     }
 
-    let per_provider_limit = args
-        .per_provider_limit
-        .unwrap_or_else(|| search.max_results_per_provider());
+    if (args.interactive || args.page_stream) && search.routing != Routing::Auto {
+        anyhow::bail!("Surface paging requires Auto routing");
+    }
+    let per_provider_limit = args.per_provider_limit.unwrap_or_else(|| {
+        if base == &Search::default() {
+            NonZeroU16::MIN.saturating_add(9)
+        } else {
+            base.max_results_per_provider()
+        }
+    });
     let provider_count = u32::try_from(if search.routing == Routing::Auto {
         1
     } else {

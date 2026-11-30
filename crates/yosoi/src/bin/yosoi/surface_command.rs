@@ -251,7 +251,7 @@ async fn reply(output: &mut Stdout, id: Value, result: Result<Value>, budget: us
 // Tokio stdin uses an uncancellable blocking pool read, which can hold its
 // runtime open after SIGTERM. A single process-scoped reader thread owns no
 // browser state; dropping its handle permits process exit even while stdin is open.
-fn command_input() -> io::Result<Receiver<io::Result<Vec<u8>>>> {
+pub fn command_input() -> io::Result<Receiver<io::Result<Vec<u8>>>> {
     let (sender, receiver) = channel(1);
     thread::Builder::new()
         .name("surface-stdin".into())
@@ -269,7 +269,7 @@ fn command_input() -> io::Result<Receiver<io::Result<Vec<u8>>>> {
         })?;
     Ok(receiver)
 }
-async fn interruption() -> io::Result<()> {
+pub async fn interruption() -> io::Result<()> {
     #[cfg(unix)]
     {
         let mut terminated = unix_signal(SignalKind::terminate())?;

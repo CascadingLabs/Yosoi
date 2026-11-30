@@ -257,7 +257,7 @@ impl ResolvedPolicyAttempt {
     #[cfg(feature = "browser")]
     pub async fn execute_on_browser_control(
         self,
-        control: &internal_web_capture::RuntimeBrowserControl,
+        control: internal_web_capture::BrowserCaptureControl<'_>,
         cancellation: &CancellationToken,
     ) -> Result<PolicyCapture, PolicyCaptureError> {
         let (spec, applied_policy) = self.into_parts();
@@ -419,6 +419,7 @@ async fn execute_browser(
                 &control,
                 started,
                 started_at,
+                None,
             )
             .await
         }
@@ -446,15 +447,16 @@ async fn execute_browser_on_control(
     spec: Box<internal_web_capture::ResolvedBrowserCaptureSpec>,
     applied_policy: AppliedPolicy,
     cancellation: &CancellationToken,
-    control: &internal_web_capture::RuntimeBrowserControl,
+    control: internal_web_capture::BrowserCaptureControl<'_>,
 ) -> Result<PolicyCapture, PolicyCaptureError> {
     execute_browser_on_control_started(
         spec,
         applied_policy,
         cancellation,
-        control,
+        control.control,
         std_time::Instant::now(),
         SystemTime::now().into(),
+        control.link_selector,
     )
     .await
 }
@@ -467,6 +469,7 @@ async fn execute_browser_on_control_started(
     control: &internal_web_capture::RuntimeBrowserControl,
     started: std_time::Instant,
     started_at: chrono::DateTime<chrono::Utc>,
+    link_selector: Option<&str>,
 ) -> Result<PolicyCapture, PolicyCaptureError> {
     let result = match Box::pin(internal_web_capture::capture_attempt_on_control_started(
         control,
@@ -474,6 +477,7 @@ async fn execute_browser_on_control_started(
         cancellation,
         started,
         started_at,
+        link_selector,
     ))
     .await
     {

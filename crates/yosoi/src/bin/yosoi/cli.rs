@@ -113,10 +113,12 @@ pub async fn run() -> ExitCode {
                         Err(error) => report_app_error(&error),
                     }
                 }
-                None => match search_command::run(args.query, cli.profile.as_deref()).await {
-                    Ok(code) => code,
-                    Err(error) => search_command::report_error(&error),
-                },
+                None => {
+                    match Box::pin(search_command::run(args.query, cli.profile.as_deref())).await {
+                        Ok(code) => code,
+                        Err(error) => search_command::report_error(&error),
+                    }
+                }
             },
             Some(Commands::Locate(args)) => {
                 match locate_command::run(&args, cli.profile.as_deref()) {
@@ -309,6 +311,8 @@ mod tests {
         for expected in [
             "QUERY",
             "--providers",
+            "--interactive",
+            "--page-stream",
             "--stats",
             "--per-provider-limit",
             "--max-in-flight",
@@ -316,6 +320,17 @@ mod tests {
         ] {
             assert!(help.contains(expected), "missing {expected} in Search help");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn search_interactive_short_alias_uses_terminal_paging() -> Result<(), Box<dyn Error>> {
+        let cli = Cli::try_parse_from(["yosoi", "search", "muffin man 4k", "-i"])?;
+        let Some(Commands::Search(args)) = cli.command else {
+            return Err("parsed command was not Search".into());
+        };
+        assert!(args.query.interactive);
+        assert!(!args.query.page_stream);
         Ok(())
     }
 

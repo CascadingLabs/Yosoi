@@ -514,6 +514,21 @@ impl Page {
         }
     }
     native_method!(fn frame_urls() -> Vec<String>, |page, token, deadline| page.frames(&token, deadline).await.map(|frames| frames.into_iter().map(|frame| frame.url).collect()));
+    pub(crate) async fn click_and_wait_for_capture(
+        &self,
+        selector: &str,
+        expected_url: &str,
+    ) -> Result<()> {
+        match self {
+            Self::Chrome(page) => {
+                page.click_and_wait_for_capture(selector, expected_url)
+                    .await
+            }
+            #[cfg(feature = "browser-bidi")]
+            Self::Bidi(_) => Err(unsupported("pagination link capture")),
+        }
+    }
+
     pub async fn navigate_until_dom_content_loaded(
         &self,
         url: &str,

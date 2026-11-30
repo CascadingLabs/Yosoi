@@ -6,6 +6,7 @@
 mod diagnostics;
 mod execution;
 mod outcome;
+mod page_evidence;
 mod preparation;
 mod provider;
 mod query;

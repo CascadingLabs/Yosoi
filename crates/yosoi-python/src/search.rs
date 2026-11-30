@@ -117,28 +117,39 @@ impl fmt::Debug for NativeSearchResponse {
     }
 }
 
-#[pymethods]
-impl NativeSearchResponse {
-    fn to_json(&self) -> &str {
-        &self.json
-    }
+mod response_methods {
+    #![expect(
+        clippy::significant_drop_tightening,
+        reason = "PyO3's generated wrapper retains the capture value until it moves it into Python."
+    )]
 
-    fn capture_count(&self, provider: usize) -> PyResult<usize> {
-        self.owner
-            .providers()
-            .get(provider)
-            .map(|item| item.captures().len())
-            .ok_or_else(|| errors::SearchError::new_err("provider index is out of range"))
-    }
+    use pyo3::{PyResult, pymethods};
 
-    fn capture(&self, provider: usize, capture: usize) -> PyResult<NativeSearchCapture> {
-        let view = NativeSearchCapture {
-            owner: Arc::clone(&self.owner),
-            provider,
-            capture,
-        };
-        view.borrowed()?;
-        Ok(view)
+    use super::{Arc, NativeSearchCapture, NativeSearchResponse, errors};
+
+    #[pymethods]
+    impl NativeSearchResponse {
+        fn to_json(&self) -> &str {
+            &self.json
+        }
+
+        fn capture_count(&self, provider: usize) -> PyResult<usize> {
+            self.owner
+                .providers()
+                .get(provider)
+                .map(|item| item.captures().len())
+                .ok_or_else(|| errors::SearchError::new_err("provider index is out of range"))
+        }
+
+        fn capture(&self, provider: usize, capture: usize) -> PyResult<NativeSearchCapture> {
+            let view = NativeSearchCapture {
+                owner: Arc::clone(&self.owner),
+                provider,
+                capture,
+            };
+            view.borrowed()?;
+            Ok(view)
+        }
     }
 }
 

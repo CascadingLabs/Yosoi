@@ -139,6 +139,9 @@ pub fn select_tree<T: ElementTree + ?Sized>(
     maximum: u64,
     budget: &mut SelectorVisitBudget,
 ) -> Result<Vec<usize>, LocateFailure> {
+    let (candidates, check_scope) = scope
+        .and_then(|index| tree.descendant_range(index))
+        .map_or_else(|| (0..tree.element_count(), scope), |range| (range, None));
     match query {
         TreeQuery::Css(selector) => {
             let mut matches = Vec::new();
@@ -147,9 +150,9 @@ pub fn select_tree<T: ElementTree + ?Sized>(
                 .iter()
                 .any(|group| group.steps.len() > 1)
                 .then(|| SelectorScratch::new(tree.element_count()));
-            for index in 0..tree.element_count() {
+            for index in candidates {
                 budget.charge()?;
-                if let Some(scope_index) = scope
+                if let Some(scope_index) = check_scope
                     && !tree.is_descendant(index, scope_index, budget)?
                 {
                     continue;
@@ -171,9 +174,9 @@ pub fn select_tree<T: ElementTree + ?Sized>(
             let mut matches = Vec::new();
             let mut scratch =
                 (path.steps.len() > 1).then(|| SelectorScratch::new(tree.element_count()));
-            for index in 0..tree.element_count() {
+            for index in candidates {
                 budget.charge()?;
-                if let Some(scope_index) = scope
+                if let Some(scope_index) = check_scope
                     && !tree.is_descendant(index, scope_index, budget)?
                 {
                     continue;

@@ -20,6 +20,16 @@ impl Response {
     pub(crate) const fn from_internal(inner: yosoi_engine::Response) -> Self {
         Self { inner }
     }
+    #[cfg(feature = "browser")]
+    pub(crate) const fn as_internal(&self) -> &yosoi_engine::Response {
+        &self.inner
+    }
+
+    #[cfg(feature = "browser")]
+    pub(crate) fn into_internal(self) -> yosoi_engine::Response {
+        self.inner
+    }
+
     /// Borrows this response without cloning captured data.
     pub const fn as_ref(&self) -> ResponseRef<'_> {
         ResponseRef { inner: &self.inner }

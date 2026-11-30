@@ -353,6 +353,7 @@ mod tests {
             .await?;
         let envelope = SearchEnvelope::from_response(&response, None);
         let manifest = save(directory.path(), &response, &envelope).await?;
+        drop(response);
         let value: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
         assert!(
             value

@@ -532,3 +532,27 @@ fn synthetic_missing_href_row_is_not_usable() -> Result<(), Box<dyn Error>> {
     );
     Ok(())
 }
+
+#[test]
+fn search_brave_marks_the_observed_cloaked_result_link() -> Result<(), Box<dyn Error>> {
+    let markup = ROW.replace("https://rust-lang.org/", "/go/v1#Observed_Fixture-Link");
+    let document = Document::html("brave-provider-link.html", markup.into_bytes())?;
+    let ProviderOutcome::Results(page) = parse(
+        &document,
+        &Policy::default(),
+        "https://search.brave.com/search?q=fixture",
+        10,
+        4096,
+    )?
+    else {
+        return Err("expected observed link".into());
+    };
+    let hit = page.hits().first().ok_or("provider link was discarded")?;
+    assert!(hit.is_provider_link());
+    assert_eq!(
+        hit.url().as_str(),
+        "https://search.brave.com/go/v1#Observed_Fixture-Link"
+    );
+    assert_eq!(page.coverage().web(), WebCoverage::Partial);
+    Ok(())
+}

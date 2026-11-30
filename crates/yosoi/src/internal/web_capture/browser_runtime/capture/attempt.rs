@@ -27,6 +27,7 @@ pub(super) async fn run_owned_attempt(
     boundary: yosoi::AttemptBoundary,
     deadline: TokioInstant,
     cleanup_deadline: TokioInstant,
+    link_selector: Option<&str>,
 ) -> Result<(ProviderOutput, Vec<yosoi::BrowserTerminalCandidate>), VoidCrawlAdapterError> {
     let ArmedAttempt {
         max_events,
@@ -53,6 +54,11 @@ pub(super) async fn run_owned_attempt(
 
     let navigation_completed = if candidates.is_empty() {
         let navigation = async {
+            if let Some(selector) = link_selector {
+                return page
+                    .click_and_wait_for_capture(selector, spec.target().as_str())
+                    .await;
+            }
             match spec.navigation_policy().completion() {
                 yosoi::NavigationCompletionPolicy::DomContentLoaded => {
                     let capacity = NonZeroUsize::new(max_events).ok_or(

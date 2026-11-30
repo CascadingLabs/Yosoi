@@ -13,7 +13,9 @@ use crate::internal::browser::navigation_capture::NavigationCaptureOptions;
 use crate::internal::browser::vendor::chromiumoxide::cdp::browser_protocol::network::EventRequestWillBeSent;
 use crate::internal::browser::vendor::chromiumoxide::cdp::browser_protocol::network::EventResponseReceived;
 use crate::internal::browser::vendor::chromiumoxide::cdp::browser_protocol::network::ResourceType;
-use crate::internal::browser::vendor::chromiumoxide::cdp::browser_protocol::page::EventLifecycleEvent;
+use crate::internal::browser::vendor::chromiumoxide::cdp::browser_protocol::page::{
+    EventLifecycleEvent, EventNavigatedWithinDocument,
+};
 use crate::internal::browser::vendor::chromiumoxide::listeners::EventDelivery;
 use crate::internal::browser::vendor::chromiumoxide::listeners::EventOverflowPolicy;
 use futures::StreamExt;
@@ -24,6 +26,51 @@ use std::time::Instant;
 use tokio::time;
 
 impl Page {
+    // Arm before dispatch so a fast link navigation cannot outrun the capture.
+    pub(in crate::internal::browser) async fn click_and_wait_for_capture(
+        &self,
+        selector: &str,
+        expected_url: &str,
+    ) -> Result<()> {
+        let frame = self.frame_tree().await?.frame;
+        let frame_id = frame.id;
+        let previous_loader_id = frame.loader_id;
+        let listener = event_listener_config(256, EventOverflowPolicy::Close);
+        let mut lifecycle = self
+            .inner
+            .event_listener::<EventLifecycleEvent>(listener)
+            .await
+            .map_err(|error| VoidCrawlError::PageError(error.to_string()))?;
+        let mut within = self
+            .inner
+            .event_listener::<EventNavigatedWithinDocument>(listener)
+            .await
+            .map_err(|error| VoidCrawlError::PageError(error.to_string()))?;
+        self.click_unique_element(selector).await?;
+        loop {
+            tokio::select! {
+                event = lifecycle.next() => match event {
+                    Some(EventDelivery::Event(event))
+                        if event.frame_id == frame_id
+                            && event.loader_id != previous_loader_id
+                            && event.name == "load" =>
+                    {
+                        return Ok(());
+                    }
+                    Some(EventDelivery::Event(_)) => {}
+                    Some(EventDelivery::Lagged { .. }) | None => return Err(event_overflow("pagination_lifecycle")),
+                },
+                event = within.next() => match event {
+                    Some(EventDelivery::Event(event)) if event.frame_id == frame_id && event.url == expected_url => {
+                        return Ok(());
+                    }
+                    Some(EventDelivery::Event(_)) => {}
+                    Some(EventDelivery::Lagged { .. }) | None => return Err(event_overflow("pagination_same_document")),
+                },
+            }
+        }
+    }
+
     /// Arm bounded main-document source and resource-graph capture before
     /// navigation.
     pub async fn arm_navigation_capture(

@@ -116,4 +116,56 @@ impl BoundSearchRequest<'_> {
     ) -> Result<SearchResponse, SearchSendError> {
         self.inner.send_cancellable(cancellation).await
     }
+    /// Collects up to the configured result limit per provider. Short results
+    /// can consume additional captured continuations under the same deadline.
+    /// Auto keeps its original selection, and overlapping destinations count once.
+    /// Inspect the response for shortfalls and the underlying request attempts.
+    /// Button-driven continuations can keep an owned browser tab until the
+    /// response is dropped or its continuation is explicitly closed.
+    pub async fn send_filled(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<SearchResponse, SearchSendError> {
+        self.inner.send_filled(cancellation, false).await
+    }
+
+    /// Collects results using a visible browser for the managed Brave route.
+    /// If Brave blocks a page request, an owned tab remains available so the
+    /// caller can ask a person to complete the provider's verification.
+    /// The original request deadline still bounds the opening acquisition.
+    #[cfg(feature = "browser")]
+    pub async fn send_with_brave_verification(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<SearchResponse, SearchSendError> {
+        self.inner.send_filled(cancellation, true).await
+    }
+
+    /// Reads the existing Brave tab after a person has verified in the browser.
+    /// Returns true when it replaces the failure with results for the same
+    /// query and page, retaining the original attempt record. Pass the last
+    /// successful response when a later page was blocked to exclude results
+    /// already shown. This makes no navigation or input request. A foreign
+    /// response returns an error.
+    #[cfg(feature = "browser")]
+    pub async fn capture_verified_brave(
+        &self,
+        response: &mut SearchResponse,
+        previous: Option<&SearchResponse>,
+    ) -> Result<bool, SearchSendError> {
+        self.inner.capture_verified_brave(response, previous).await
+    }
+
+    /// Advances the selected Auto provider through its captured continuation
+    /// under a fresh deadline and the original policy. Next can return buffered
+    /// results, follow a provider link, or advance a retained browser tab.
+    /// Returns `None` when no continuation is available. A response from a
+    /// different query or effective policy is rejected before dispatch.
+    pub async fn send_next(
+        &self,
+        previous: &SearchResponse,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<SearchResponse>, SearchSendError> {
+        self.inner.send_next(previous, cancellation).await
+    }
 }

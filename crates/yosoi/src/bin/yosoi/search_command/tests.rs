@@ -42,6 +42,7 @@ pub(super) fn fixture<'a>() -> SearchEnvelope<'a> {
         termination: "completed",
         providers: vec![
             ProviderView {
+                continuation_failure: None,
                 respectfulness: &[],
                 provider: "brave",
                 identity: ProviderIdentityView {
@@ -79,6 +80,7 @@ pub(super) fn fixture<'a>() -> SearchEnvelope<'a> {
                     resolution_placement: None,
                 }],
                 hits: vec![HitView {
+                    provider_link: false,
                     organic_rank: 4,
                     placement_index: 5,
                     url: "https://example.test/result",
@@ -106,6 +108,7 @@ pub(super) fn fixture<'a>() -> SearchEnvelope<'a> {
                 },
             },
             ProviderView {
+                continuation_failure: None,
                 respectfulness: &[],
                 provider: "bing",
                 identity: ProviderIdentityView {
@@ -153,17 +156,20 @@ fn cli_args(
         reporting: StatsArgs { enabled: false },
         per_provider_limit,
         max_in_flight,
+        interactive: false,
+        verify_in_browser: false,
+        page_stream: false,
         output: OutputFormat::Human,
     }
 }
 
 #[test]
-fn default_search_rotates_four_preview_candidates_at_five_each() -> Result<(), Box<dyn Error>> {
+fn default_search_rotates_four_preview_candidates_at_ten_each() -> Result<(), Box<dyn Error>> {
     let args = cli_args(Vec::new(), None, None);
     let resolved = search_for_cli(&Search::default(), &args)?;
     assert_eq!(resolved.providers().len(), 4);
     assert_eq!(resolved.routing, Routing::Auto);
-    assert_eq!(resolved.max_results_per_provider().get(), 5);
+    assert_eq!(resolved.max_results_per_provider().get(), 10);
     assert_eq!(resolved.max_total_results().get(), 15);
     Ok(())
 }

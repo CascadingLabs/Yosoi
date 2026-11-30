@@ -50,6 +50,20 @@ DEFERRED_BETA_ROOTS = {
     },
 }
 
+# These exact operations own the live Search pager used by the Rust SDK and
+# CLI. Python exposes one-shot Search and its result models today.
+DEFERRED_SEARCH_PAGER = frozenset(
+    {
+        "yosoi::Surface::from_search_result",
+        "yosoi::search::BoundSearchRequest::capture_verified_brave",
+        "yosoi::search::BoundSearchRequest::send_filled",
+        "yosoi::search::BoundSearchRequest::send_next",
+        "yosoi::search::BoundSearchRequest::send_with_brave_verification",
+        "yosoi::search::SearchPage::has_next_page",
+        "yosoi::search::SearchResponse::close_continuation",
+    }
+)
+
 
 BROWSER_NAMESPACE_ROOTS = {
     "yosoi::" + name
@@ -75,6 +89,12 @@ def _browser_namespace_mechanic(item: dict[str, Any]) -> bool:
 
 def _deferred_beta_surface(item: dict[str, Any]) -> dict[str, str] | None:
     path = item.get("rustPath") or ""
+    if path in DEFERRED_SEARCH_PAGER:
+        return {
+            "root": path,
+            "issue": "P-CAS-83",
+            "rationale": "The live pager is available through Rust and the CLI. Python supports one-shot Search and captured result models.",
+        }
     if path in {"yosoi::Archive::export_file", "yosoi::Archive::import_file"}:
         return None
     for root, boundary in DEFERRED_BETA_ROOTS.items():
@@ -874,6 +894,9 @@ SURFACE_ROOT_EXPORTS = (
 
 
 def _surface_path(path: str) -> bool:
+    # The Search conversion is tracked with the pager in the full contract.
+    if path == "yosoi::Surface::from_search_result":
+        return False
     roots = (
         "yosoi::surface",
         "yosoi::browser::surface",

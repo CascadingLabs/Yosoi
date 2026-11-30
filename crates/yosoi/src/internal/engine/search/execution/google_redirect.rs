@@ -58,7 +58,7 @@ pub(super) async fn resolve(
     page: &GoogleParsedPage,
     policy: &Policy,
     registry: Option<&RuntimeRegistry>,
-    result_limit: usize,
+    redirect_limit: usize,
     cancellation: &CancellationToken,
 ) -> GoogleResolution {
     let Some(request_policy) = redirect_request_policy(policy) else {
@@ -72,10 +72,9 @@ pub(super) async fn resolve(
         };
     };
     let registry = registry.cloned();
-    let request_limit = google_redirect_request_limit(result_limit);
     resolve_candidates(
         page,
-        request_limit,
+        redirect_limit,
         cancellation,
         move |placement, wrapper, token| {
             let request_policy = request_policy.clone();
@@ -200,11 +199,15 @@ pub(super) fn apply(
 ) -> ProviderResult {
     result.respectfulness.extend(resolution.respectfulness);
     result.attempts.extend(resolution.attempts);
-    let outcome = page.finish(
+    let outcome = page.finish_with_provider_links(
         &resolution.destinations,
         &resolution.failed_redirects,
         result_limit,
         output_limit,
+        !resolution.cancelled
+            && resolution
+                .failure
+                .is_none_or(|failure| !stop_after_resolution_failure(failure)),
     );
     result.outcome = match outcome {
         Ok(outcome) => outcome,
@@ -382,7 +385,7 @@ mod tests {
         engine::{
             AttemptOutcome, Document,
             request::new as new_request,
-            search::{ProviderOutcome, SearchFailure, SearchIssueKind, SearchResultUrl},
+            search::{ProviderOutcome, SearchFailure, SearchHit, SearchIssueKind, SearchResultUrl},
         },
         policy::{
             Policy,
@@ -396,6 +399,7 @@ mod tests {
         collections::HashMap,
         error::Error,
         fmt::Write as _,
+        future::ready,
         num::NonZeroU16,
         sync::{
             Arc,
@@ -460,6 +464,40 @@ mod tests {
             RedirectResponse::Resolved(destination)
                 if destination.as_str() == "https://example.org/article"
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn google_paging_keeps_provider_links_without_redirect_requests()
+    -> Result<(), Box<dyn Error>> {
+        let page = parsed_wrapper_page(3, 5)?;
+        let requests = AtomicUsize::new(0);
+        let resolution = resolve_candidates(&page, 0, &CancellationToken::new(), |_, _, _| {
+            requests.fetch_add(1, Ordering::Relaxed);
+            ready(Err(SearchFailure::TransportFailure))
+        })
+        .await;
+        assert_eq!(requests.load(Ordering::Relaxed), 0);
+        assert!(resolution.failure.is_none());
+        let ProviderOutcome::Results(results) = page.finish_with_provider_links(
+            &resolution.destinations,
+            &resolution.failed_redirects,
+            5,
+            16_384,
+            true,
+        )?
+        else {
+            return Err("expected provider links from the captured page".into());
+        };
+        assert_eq!(results.hits().len(), 3);
+        assert!(results.hits().iter().all(SearchHit::is_provider_link));
+        assert_eq!(results.issues().len(), 3);
+        assert!(
+            results
+                .issues()
+                .iter()
+                .all(|issue| issue.kind == SearchIssueKind::RedirectResolutionLimit)
+        );
         Ok(())
     }
 

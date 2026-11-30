@@ -50,6 +50,7 @@ pub async fn capture_attempt_on_control(
         cancellation,
         Instant::now(),
         SystemTime::now().into(),
+        None,
     )
     .await
 }
@@ -61,6 +62,7 @@ pub async fn capture_attempt_on_control_started(
     cancellation: &CancellationToken,
     started: Instant,
     started_at: chrono::DateTime<chrono::Utc>,
+    link_selector: Option<&str>,
 ) -> Result<yosoi::BrowserAdapterResult, VoidCrawlAdapterError> {
     control
         .check_authority()
@@ -88,6 +90,7 @@ pub async fn capture_attempt_on_control_started(
         boundary,
         deadline,
         cleanup_deadline(deadline),
+        link_selector,
     )
     .await;
     finish_attempt(
@@ -255,6 +258,7 @@ pub async fn capture_attempt(
         boundary,
         deadline,
         cleanup_deadline,
+        None,
     )
     .await;
     let disposed = context
@@ -347,6 +351,7 @@ pub async fn capture_attempt_managed(
                 boundary,
                 deadline,
                 collector_cleanup_deadline,
+                None,
             )
             .await
         }

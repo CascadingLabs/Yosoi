@@ -13,6 +13,7 @@ use crate::internal::policy::{
     },
 };
 use crate::internal::types::CaptureId;
+use crate::session::SessionError;
 
 use crate::internal::engine::{BrowserFailureReason, request::RequestId};
 
@@ -383,6 +384,11 @@ pub enum SearchTermination {
 
 /// The result of one query across all providers selected by Policy.
 pub struct SearchResponse {
+    #[cfg(feature = "browser")]
+    pub(super) link_tabs: Option<super::execution::link_tab::LinkTabs>,
+    #[cfg(feature = "browser")]
+    pub(super) duckduckgo: Option<super::execution::duckduckgo::ManagedTab>,
+    pub(in crate::internal::engine) fill_pages: bool,
     pub(in crate::internal::engine) rotation: Option<super::AutoRotationTrace>,
     pub(in crate::internal::engine) routing: Routing,
     pub(in crate::internal::engine) selected_provider: Option<Provider>,
@@ -393,6 +399,24 @@ pub struct SearchResponse {
 }
 
 impl SearchResponse {
+    /// Releases an owned browser continuation, if present. Captured pages and
+    /// buffered results remain readable. Future browser advances are unavailable.
+    pub async fn close_continuation(&self) -> Result<(), SessionError> {
+        #[cfg(feature = "browser")]
+        {
+            let links = match &self.link_tabs {
+                Some(tab) => tab.close().await,
+                None => Ok(()),
+            };
+            let duckduckgo = match &self.duckduckgo {
+                Some(tab) => tab.close().await,
+                None => Ok(()),
+            };
+            links.and(duckduckgo)?;
+        }
+        Ok(())
+    }
+
     /// Exact registry/cursor audit of Auto selection; None for All or unevaluated routing.
     pub const fn rotation(&self) -> Option<&super::AutoRotationTrace> {
         self.rotation.as_ref()
@@ -442,6 +466,6 @@ impl fmt::Debug for SearchResponse {
             .field("policy_identity", &self.policy_identity)
             .field("provider_count", &self.providers.len())
             .field("termination", &self.termination)
-            .finish()
+            .finish_non_exhaustive()
     }
 }

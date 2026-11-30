@@ -23,6 +23,10 @@ pub struct PageRequest {
     inner: internal_engine::PageRequest,
 }
 impl PageRequest {
+    #[cfg(feature = "browser")]
+    pub(crate) const fn from_internal(inner: internal_engine::PageRequest) -> Self {
+        Self { inner }
+    }
     /// Acquire managed control from an explicitly retained Session.
     pub fn in_session<'session>(
         &self,
@@ -40,7 +44,7 @@ impl PageRequest {
     pub(crate) async fn send_on_browser_control(
         &self,
         policy: &Policy,
-        control: &internal_web_capture::RuntimeBrowserControl,
+        control: internal_web_capture::BrowserCaptureControl<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Response, RequestSendError> {
         self.inner

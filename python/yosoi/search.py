@@ -134,7 +134,9 @@ class SearchHit(ImmutableModel):
     """An accepted organic result in provider order, with possible rank gaps.
 
     Attributes:
-        url: Validated HTTP(S) destination for an explicit later request.
+        url: Validated HTTP(S) destination or observed provider navigation link.
+        provider_link: Whether the external destination is unknown. Provider links
+            can expire or show a provider interstitial.
         organic_rank: One-based organic row rank; rejected or duplicate rows can leave
             gaps.
         placement_index: One-based placement on the provider page, including rich
@@ -143,6 +145,7 @@ class SearchHit(ImmutableModel):
     """
 
     url: SearchResultUrl = Field(repr=False)
+    provider_link: bool = False
     organic_rank: Rank
     placement_index: Rank
     metadata: SearchHitMetadata = Field(repr=False)
@@ -384,19 +387,33 @@ class SearchIssue(ImmutableModel):
 
 
 class SearchPage(ImmutableModel):
-    """Normalized content extracted from one provider response.
+    """Normalized provider results with optional page-fill outcome.
 
     Attributes:
         hits: Accepted organic results in provider order; ranks can contain gaps.
         features: Supported rich placements, independent of organic ranks.
         coverage: Independent organic and rich-feature extraction coverage claims.
         issues: Retained nonfatal issues; configured budgets can bound their count.
+        continuation_failure: Failure encountered while filling the page, if any.
     """
 
     hits: tuple[SearchHit, ...] = Field(repr=False)
     features: tuple[SearchFeature, ...] = Field(repr=False)
     coverage: SearchCoverage
     issues: tuple[SearchIssue, ...] = Field(repr=False)
+    continuation_failure: (
+        Literal[
+            "respectfulness",
+            "rate_limited",
+            "challenge",
+            "provider_unavailable",
+            "malformed_response",
+            "query_mismatch",
+            "transport_failure",
+            "budget_exhausted",
+        ]
+        | None
+    ) = None
 
     def __repr__(self) -> str:
         """Return structural diagnostics with retained content redacted."""

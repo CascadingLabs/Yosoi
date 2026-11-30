@@ -133,7 +133,7 @@ pub(super) fn provider_result_from_response(
         };
         let parsed = match attempt {
             AttemptOutcome::Completed(result) => {
-                let selected_request = selected_provider_document_request(
+                let mut selected_request = selected_provider_document_request(
                     provider,
                     attempt.acquisition(),
                     attempt.status(),
@@ -149,7 +149,7 @@ pub(super) fn provider_result_from_response(
                     .and_then(|document| document.outcome().document());
                 summary.document_class = selected.map(Document::class);
                 summary.document_bytes = selected.map(Document::byte_len);
-                let parsed = match (status_failure(attempt.status()), selected) {
+                let mut parsed = match (status_failure(attempt.status()), selected) {
                     (Some(failure), _) => SearchReplayResult {
                         outcome: ProviderOutcome::Failed(failure),
                         parser_diagnostic: None,
@@ -173,6 +173,28 @@ pub(super) fn provider_result_from_response(
                         )),
                     },
                 };
+                // Reuse the rendered links from this attempt when Brave's
+                // source rows have no usable result link.
+                if provider == Provider::Brave
+                    && selected_request == Some(DocumentRequest::ResponseDocument)
+                    && parsed.parser_diagnostic == Some(SearchParserDiagnostic::NoUsableHits)
+                    && let Some(document) = produced_rendered_dom(result.documents())
+                {
+                    let rendered = parse_document(
+                        provider,
+                        document,
+                        policy,
+                        target.as_str(),
+                        result_limit,
+                        output_limit,
+                    );
+                    if matches!(rendered.outcome, ProviderOutcome::Results(_)) {
+                        selected_request = Some(DocumentRequest::RenderedDom);
+                        summary.document_class = Some(document.class());
+                        summary.document_bytes = Some(document.byte_len());
+                        parsed = rendered;
+                    }
+                }
                 summary.parser_diagnostic = parsed.parser_diagnostic;
                 if capture_limit.is_some() {
                     for projected in result.documents() {
@@ -237,7 +259,23 @@ pub(super) fn provider_result_from_response(
                         });
                     }
                 }
-                parsed.outcome
+                let mut outcome = parsed.outcome;
+                if matches!(outcome, ProviderOutcome::Results(_))
+                    && selected_request == Some(DocumentRequest::ResponseDocument)
+                    && let Some(document) = produced_rendered_dom(result.documents())
+                {
+                    // Keep source-document ranking, but collect features that only
+                    // appear in the rendered projection of this same attempt.
+                    super::super::page_evidence::enrich(
+                        &mut outcome,
+                        provider,
+                        document,
+                        policy,
+                        target.as_str(),
+                        output_limit,
+                    );
+                }
+                outcome
             }
             AttemptOutcome::Failed(failure) => ProviderOutcome::Failed(
                 status_failure(attempt.status())
@@ -299,6 +337,19 @@ pub(super) fn provider_result_from_response(
     }
 }
 
+fn produced_rendered_dom(documents: &[AttemptDocumentOutcome]) -> Option<&Document> {
+    documents
+        .iter()
+        .find_map(|projected| match projected.outcome() {
+            DocumentOutcome::Produced { document, .. }
+                if projected.requested() == DocumentRequest::RenderedDom =>
+            {
+                Some(document)
+            }
+            _ => None,
+        })
+}
+
 const fn provider_document_request(provider: Provider) -> DocumentRequest {
     match provider {
         Provider::DuckDuckGo | Provider::Google => DocumentRequest::RenderedDom,
@@ -345,7 +396,9 @@ fn selected_provider_document_request(
     status: Option<u16>,
     documents: &[AttemptDocumentOutcome],
 ) -> Option<DocumentRequest> {
-    if provider != Provider::Brave {
+    if provider != Provider::Brave
+        && !(provider == Provider::Bing && matches!(acquisition, AcquisitionKind::Browser { .. }))
+    {
         return Some(provider_document_request(provider));
     }
     if status_failure(status).is_some() {
@@ -354,10 +407,10 @@ fn selected_provider_document_request(
 
     let source = document_projection_state(DocumentRequest::ResponseDocument, documents);
     let rendered_dom = document_projection_state(DocumentRequest::RenderedDom, documents);
-    select_brave_document_request(acquisition, status, source, rendered_dom)
+    select_source_or_rendered_document_request(acquisition, status, source, rendered_dom)
 }
 
-fn select_brave_document_request(
+fn select_source_or_rendered_document_request(
     acquisition: AcquisitionKind,
     status: Option<u16>,
     source: DocumentProjectionState,
@@ -500,7 +553,10 @@ const fn provider_adapter_identity(
         ),
         Provider::Bing => (
             Some("https://www.bing.com/search"),
-            Some("bing-direct-http-v2"),
+            Some(match acquisition {
+                Some(AcquisitionKind::Browser { .. }) => "bing-browser-v1",
+                _ => "bing-direct-http-v2",
+            }),
         ),
         Provider::DuckDuckGo => (
             Some("https://duckduckgo.com/"),
@@ -554,13 +610,14 @@ mod tests {
 
     use super::{
         DocumentProjectionState as State, SearchFailure, SearchParserDiagnostic,
-        brave_missing_document_diagnostic, is_selected_for_parsing, select_brave_document_request,
+        brave_missing_document_diagnostic, is_selected_for_parsing,
+        select_source_or_rendered_document_request,
     };
     use crate::internal::policy::policy::{AcquisitionKind, DocumentRequest};
 
     #[test]
     fn brave_prefers_source_when_both_browser_documents_are_complete() {
-        let selected = select_brave_document_request(
+        let selected = select_source_or_rendered_document_request(
             AcquisitionKind::Browser {
                 mode: BrowserMode::Headless,
             },
@@ -582,7 +639,7 @@ mod tests {
 
     #[test]
     fn brave_uses_produced_rendered_dom_when_browser_source_is_unavailable() {
-        let selected = select_brave_document_request(
+        let selected = select_source_or_rendered_document_request(
             AcquisitionKind::Browser {
                 mode: BrowserMode::Headless,
             },
@@ -605,7 +662,7 @@ mod tests {
     #[test]
     fn brave_uses_produced_rendered_dom_when_browser_source_is_unprojectable() {
         assert_eq!(
-            select_brave_document_request(
+            select_source_or_rendered_document_request(
                 AcquisitionKind::Browser {
                     mode: BrowserMode::Headless,
                 },
@@ -620,7 +677,7 @@ mod tests {
     #[test]
     fn brave_uses_produced_rendered_dom_when_partial_source_has_no_document() {
         assert_eq!(
-            select_brave_document_request(
+            select_source_or_rendered_document_request(
                 AcquisitionKind::Browser {
                     mode: BrowserMode::Headless
                 },
@@ -645,7 +702,7 @@ mod tests {
             State::NotRequested,
         ] {
             assert_eq!(
-                select_brave_document_request(
+                select_source_or_rendered_document_request(
                     acquisition,
                     Some(200),
                     State::Unavailable,
@@ -660,7 +717,7 @@ mod tests {
     #[test]
     fn brave_does_not_fallback_from_direct_http_or_after_http_429() {
         assert_eq!(
-            select_brave_document_request(
+            select_source_or_rendered_document_request(
                 AcquisitionKind::DirectHttp,
                 Some(200),
                 State::Unavailable,
@@ -669,7 +726,7 @@ mod tests {
             None
         );
         assert_eq!(
-            select_brave_document_request(
+            select_source_or_rendered_document_request(
                 AcquisitionKind::Browser {
                     mode: BrowserMode::Headless,
                 },

@@ -780,3 +780,47 @@ fn selector_visit_limit_fails_instead_of_returning_no_match() -> Result<(), Box<
     ));
     Ok(())
 }
+
+#[test]
+fn rendered_dom_scoped_selectors_stay_within_budget_with_unrelated_siblings()
+-> Result<(), Box<dyn Error>> {
+    let mut source = fixture();
+    for id in 1_000..1_100 {
+        source
+            .pointer_mut("/nodes/2/children")
+            .and_then(Value::as_array_mut)
+            .ok_or("body children")?
+            .push(json!(id));
+        source
+            .get_mut("nodes")
+            .and_then(Value::as_array_mut)
+            .ok_or("nodes")?
+            .push(json!({
+                "kind": "element", "id": id, "parent": 80, "children": [],
+                "namespace_uri": HTML_NAMESPACE, "tag_name": "span",
+                "attributes": [{"namespace_uri":"", "name":"class", "value":"name"}]
+            }));
+    }
+    let document = document(&source, EPOCH)?;
+    let product = css("article.product")?.each_as_region("product")?;
+    let plan = Plan::new([output("name", product.find(css(".name")?).text())?])?;
+    let LocateOutcome::Matched { result } = document.locate_with_budget(
+        &plan,
+        limits(
+            1_000_000, 1_000, 400, 65_536, 256, 64, 100, 1_024, 1_000_000,
+        )?,
+    ) else {
+        return Err("scoped extraction exceeded its selector budget".into());
+    };
+    assert_eq!(result.regions().len(), 3);
+    assert!(
+        result
+            .findings()
+            .iter()
+            .all(|finding| finding.parent_region().is_some())
+    );
+    assert!(result.findings().iter().any(|finding| matches!(
+        finding.value(), ProjectedValue::Text(value) if value == "Ada Lovelace"
+    )));
+    Ok(())
+}

@@ -177,7 +177,8 @@ pub fn parse(
             );
             continue;
         };
-        if destination.host_str() == Some(PAGE_HOST) {
+        let provider_link = is_brave_result_link(&destination);
+        if destination.host_str() == Some(PAGE_HOST) && !provider_link {
             partial = true;
             record_issue(
                 &mut issues,
@@ -234,7 +235,13 @@ pub fn parse(
             snippet: snippet.map(str::to_owned),
             ..SearchHitMetadata::default()
         };
-        hits.push(SearchHit::new(url, rank, placement_index).with_metadata(metadata));
+        let hit = SearchHit::new(url, rank, placement_index).with_metadata(metadata);
+        if provider_link {
+            partial = true;
+            hits.push(hit.with_provider_link());
+        } else {
+            hits.push(hit);
+        }
     }
 
     if output_limited || dropped_issues {
@@ -283,6 +290,22 @@ fn parse_page_url(value: &str) -> Result<Url, BraveParseError> {
         return Err(BraveParseError::InvalidPageUrl);
     }
     Ok(url)
+}
+
+fn is_brave_result_link(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some(PAGE_HOST)
+        && url.port().is_none()
+        && !has_user_information(url)
+        && url.path() == "/go/v1"
+        && url.query().is_none()
+        && url.fragment().is_some_and(|token| {
+            !token.is_empty()
+                && token.len() <= 4096
+                && token
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        })
 }
 
 fn has_user_information(url: &Url) -> bool {

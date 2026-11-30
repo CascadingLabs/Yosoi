@@ -2,7 +2,7 @@ use crate::policy::AcquisitionKind as TrafficAcquisitionKind;
 use crate::policy::respectfulness::RespectfulnessError as TrafficError;
 use crate::registry::Registry as RuntimeRegistry;
 
-use std::{cmp::min, fmt};
+use std::{cmp::min, fmt, sync::Arc};
 
 use crate::internal::policy::{
     Policy, PolicyError, PolicySnapshot,
@@ -12,6 +12,9 @@ use crate::internal::policy::{
     },
 };
 use thiserror::Error;
+
+use crate::internal::web_capture::RequestedWebTarget;
+use crate::policy::search::Provider;
 
 use super::{BoundSearchRequest, SearchExecutionSetupError, SearchRequestId};
 
@@ -27,6 +30,9 @@ pub enum SearchSendError {
     /// Complete policy validation or provider-default resolution failed before execution.
     #[error("Search policy is invalid")]
     Policy(#[source] PolicyError),
+    /// The previous response belongs to another request or effective policy.
+    #[error("Search continuation belongs to another request or policy")]
+    ForeignContinuation,
     /// Adapter setup or shared output-budget preparation failed before a response.
     #[error(transparent)]
     Execution(#[from] SearchExecutionSetupError),
@@ -34,6 +40,12 @@ pub enum SearchSendError {
 
 /// Immutable query intent and one fully resolved Policy snapshot.
 pub struct PreparedSearch {
+    #[cfg(feature = "browser")]
+    pub(super) link_tabs: Option<super::execution::link_tab::LinkTabs>,
+    #[cfg(feature = "browser")]
+    pub(super) duckduckgo: Option<super::execution::duckduckgo::ManagedTab>,
+    pub(super) published: Option<Arc<super::result::PublishedPage>>,
+    pub(super) continuation: Option<(Provider, RequestedWebTarget)>,
     pub(crate) registry: Option<RuntimeRegistry>,
     request_id: SearchRequestId,
     query: String,
@@ -41,6 +53,13 @@ pub struct PreparedSearch {
 }
 
 impl PreparedSearch {
+    #[cfg(feature = "browser")]
+    pub(super) fn with_managed_continuations(mut self) -> Self {
+        self.link_tabs = Some(super::execution::link_tab::LinkTabs::default());
+        self.duckduckgo = Some(super::execution::duckduckgo::ManagedTab::default());
+        self
+    }
+
     pub const fn request_id(&self) -> SearchRequestId {
         self.request_id
     }
@@ -85,7 +104,7 @@ impl fmt::Debug for PreparedSearch {
             .field("query", &"<redacted>")
             .field("policy_identity", &self.policy_snapshot.identity())
             .field("provider_count", &self.providers().len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -123,6 +142,12 @@ impl BoundSearchRequest<'_> {
             ));
         }
         Ok(PreparedSearch {
+            #[cfg(feature = "browser")]
+            link_tabs: None,
+            #[cfg(feature = "browser")]
+            duckduckgo: None,
+            published: None,
+            continuation: None,
             registry: self.registry().cloned(),
             request_id: self.request().id(),
             query: self.request().query().to_owned(),
@@ -172,6 +197,7 @@ mod tests {
         let child = prepared
             .request_policy_for(route, AddressableByteLimit::try_from(64_u64)?)
             .ok_or("missing exact child Request policy")?;
+        drop(prepared);
         assert_eq!(child.locators.max_output_bytes.get(), 64);
         assert_eq!(child.search.providers().len(), 0);
         assert_eq!(child.page, Page::default());
