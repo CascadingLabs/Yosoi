@@ -31,6 +31,9 @@ dist/
 # Editors
 .vscode/
 .zed/
+!/.zed/
+/.zed/*
+!/.zed/settings.json
 .idea/
 *.swp
 *.swo
